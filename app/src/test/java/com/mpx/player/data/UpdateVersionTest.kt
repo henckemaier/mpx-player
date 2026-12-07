@@ -44,10 +44,10 @@ class UpdateVersionTest {
         assertFalse(newer("1.6.0", "1.6.0"))
     }
 
-    @Test fun prefixoVNaoEhTratadoPorIsNewer() {
-        // Caracterização: o KDoc cita "v1.4.0", mas "v1" vira campo vazio e é descartado
-        // (=> [6,0] vs [1,6,0]). Hoje é inofensivo porque check() faz removePrefix("v") antes.
-        assertTrue(newer("v1.6.0", "1.6.0"))
+    @Test fun prefixoVEhIgnorado() {
+        assertFalse(newer("v1.6.0", "1.6.0"))
+        assertFalse(newer("V1.7.1", "1.7.1"))
+        assertTrue(newer("V1.7.2", "v1.7.1"))
     }
 
     @Test fun sufixosComoQaNaoQuebram() {

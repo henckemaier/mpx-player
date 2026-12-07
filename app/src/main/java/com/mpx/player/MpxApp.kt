@@ -24,7 +24,7 @@ import java.io.File
 class AppContainer(val context: Context, val crashLog: CrashLog) {
     val settings = SettingsRepository(context)
     val overrides = OverrideRepository(context)
-    val library = LibraryRepository(context, overrides)
+    val library = LibraryRepository(context, overrides) { e -> crashLog.record("SCAN", e) }
     val lyrics = LyricsRepository(context)
     val playlistImporter = PlaylistImporter(context)
     val playlists = PlaylistRepository(context)
@@ -53,6 +53,11 @@ class MpxApp : Application() {
                 val r = container.settings.purgeLegacyDesktop { e -> crashLog.record("MIGRACAO", e) }
                 // Só contagens/caminhos fixos (nunca valores): confirmação p/ QA via logcat.
                 if (r.changed) android.util.Log.i("MPX", "desktop-sync legado removido: arquivos=${r.removedFiles} chaves=${r.removedKeys}")
+            }.onFailure { e -> runCatching { crashLog.record("MIGRACAO", e) } }
+            // Restauração de backup em outro aparelho: pasta .lrc sem permissão SAF vira "sem pasta".
+            runCatching {
+                val granted = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }
+                container.settings.dropUngrantedLrcTree(granted)
             }.onFailure { e -> runCatching { crashLog.record("MIGRACAO", e) } }
         }
     }

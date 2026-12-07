@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import com.mpx.player.model.Album
 import com.mpx.player.model.Artist
 import com.mpx.player.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,8 @@ data class LibraryState(
 class LibraryRepository(
     private val context: Context,
     private val overrides: OverrideRepository,
+    /** Chamado quando o scan falha (exceção não-cancelamento); o estado volta a "não escaneando". */
+    private val onScanError: (Throwable) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -57,12 +60,22 @@ class LibraryRepository(
         if (scanningFlag) return
         scanningFlag = true
         _state.update { it.copy(scanning = true) }
-        val previous = rawTracks.map { it.id }.toSet()
-        rawTracks = withContext(Dispatchers.IO) { query() }
-        scanned = true
-        newCount = if (previous.isEmpty()) 0 else rawTracks.count { it.id !in previous }
-        scanningFlag = false
-        rebuild()
+        try {
+            val previous = rawTracks.map { it.id }.toSet()
+            rawTracks = withContext(Dispatchers.IO) { query() }
+            scanned = true
+            newCount = if (previous.isEmpty()) 0 else rawTracks.count { it.id !in previous }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Falha do MediaStore (permissão revogada, cursor nulo...): mantém a lista anterior,
+            // registra e deixa os próximos scans funcionarem.
+            runCatching { onScanError(e) }
+        } finally {
+            // Sempre solta a flag (inclusive em cancelamento), senão todo scan seguinte retorna cedo.
+            scanningFlag = false
+            rebuild()
+        }
     }
 
     /** Re-escaneia no escopo do repositório (sobrevive à troca de tela/aba). */

@@ -26,14 +26,14 @@ import kotlin.coroutines.coroutineContext
 class LyricsRepository(private val context: Context) {
 
     private var indexedTree: String? = null
-    private var index: Map<String, Uri> = emptyMap()
+    private var index: Map<String, List<Pair<LrcCandidate, Uri>>> = emptyMap()
 
     /** Incrementa quando as letras mudam, para o Now Playing recarregar a faixa atual na hora. */
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version
 
     suspend fun countLrc(treeUri: String?): Int = withContext(Dispatchers.IO) {
-        if (treeUri == null) 0 else ensureIndex(treeUri).size
+        if (treeUri == null) 0 else ensureIndex(treeUri).values.sumOf { it.size }
     }
 
     suspend fun load(track: Track, treeUri: String?): List<LyricLine> = withContext(Dispatchers.IO) {
@@ -43,10 +43,32 @@ class LyricsRepository(private val context: Context) {
         if (treeUri == null) return@withContext emptyList()
         val idx = ensureIndex(treeUri)
         val base = track.displayName.substringBeforeLast('.').lowercase()
-        val uri = idx[base] ?: idx[track.title.lowercase()] ?: return@withContext emptyList()
+        val named = (idx[base].orEmpty() + idx[track.title.lowercase()].orEmpty()).distinctBy { it.first.id }
+        val uri = pickLrc(named, track) ?: return@withContext emptyList()
         runCatching {
             context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { parse(it.readText()) }
         }.getOrNull().orEmpty()
+    }
+
+    /** Escolhe o .lrc da faixa entre os de mesmo nome (ver [LrcMatcher]); null se ambíguo. */
+    private fun pickLrc(named: List<Pair<LrcCandidate, Uri>>, track: Track): Uri? {
+        if (named.isEmpty()) return null
+        val byId = named.associate { it.first.id to it.second }
+        val chosen = LrcMatcher.pick(
+            candidates = named.map { it.first },
+            names = listOf(track.displayName.substringBeforeLast('.'), track.title),
+            audioDirs = track.relativePath.split('/').filter { it.isNotEmpty() },
+            artist = track.artist,
+            album = track.album,
+            tagsOf = { c ->
+                runCatching {
+                    context.contentResolver.openInputStream(byId.getValue(c.id))?.bufferedReader()?.use { r ->
+                        LrcMatcher.parseTags(r.lineSequence().take(30).joinToString("\n"))
+                    }
+                }.getOrNull() ?: LrcTags()
+            },
+        )
+        return chosen?.let { byId[it.id] }
     }
 
     /** Letras salvas pelo downloader em filesDir/lyrics como `<nome do arquivo sem extensão>.lrc`. */
@@ -207,18 +229,22 @@ class LyricsRepository(private val context: Context) {
             "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
     )
 
-    private fun ensureIndex(treeUri: String): Map<String, Uri> {
+    private fun ensureIndex(treeUri: String): Map<String, List<Pair<LrcCandidate, Uri>>> {
         if (indexedTree == treeUri) return index
         val root = runCatching { DocumentFile.fromTreeUri(context, Uri.parse(treeUri)) }.getOrNull()
-        val map = HashMap<String, Uri>()
-        fun walk(dir: DocumentFile, depth: Int) {
+        val map = HashMap<String, MutableList<Pair<LrcCandidate, Uri>>>()
+        fun walk(dir: DocumentFile, depth: Int, path: List<String>) {
             for (f in dir.listFiles()) {
                 val name = f.name ?: continue
-                if (f.isDirectory && depth < 3) walk(f, depth + 1)
-                else if (name.endsWith(".lrc", ignoreCase = true)) map[name.dropLast(4).lowercase()] = f.uri
+                if (f.isDirectory && depth < 3) walk(f, depth + 1, path + name)
+                else if (name.endsWith(".lrc", ignoreCase = true)) {
+                    val base = name.dropLast(4)
+                    map.getOrPut(base.lowercase()) { mutableListOf() }
+                        .add(LrcCandidate(f.uri.toString(), base, path) to f.uri)
+                }
             }
         }
-        if (root != null) runCatching { walk(root, 0) }
+        if (root != null) runCatching { walk(root, 0, emptyList()) }
         index = map
         indexedTree = treeUri
         return map
