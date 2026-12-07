@@ -79,6 +79,7 @@ import com.mpx.player.ui.theme.Mpx
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -113,9 +114,10 @@ fun NowPlayingScreen(
     val extraLog = remember { mutableStateListOf<String>() }
     val latest = rememberUpdatedState(ui)
     LaunchedEffect(Unit) {
-        launch { snapshotFlow { latest.value.shuffle }.drop(1).collect { extraLog.addLog(if (it) "> SHUFFLE ON" else "> SHUFFLE OFF") } }
+        // Só registra troca com faixa carregada: a restauração do modo salvo na abertura (A4) não vira linha.
+        launch { snapshotFlow { latest.value.shuffle }.drop(1).filter { latest.value.current != null }.collect { extraLog.addLog(if (it) "> SHUFFLE ON" else "> SHUFFLE OFF") } }
         launch {
-            snapshotFlow { latest.value.repeat }.drop(1).collect {
+            snapshotFlow { latest.value.repeat }.drop(1).filter { latest.value.current != null }.collect {
                 extraLog.addLog(
                     when (it) { RepeatMode.ALL -> "> REPEAT ALL"; RepeatMode.ONE -> "> REPEAT ONE"; RepeatMode.OFF -> "> REPEAT OFF" },
                 )
