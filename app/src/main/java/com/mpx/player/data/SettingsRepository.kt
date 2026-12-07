@@ -41,6 +41,8 @@ class SettingsRepository(private val context: Context) {
         val bass = booleanPreferencesKey("fx_bass")
         val surround = booleanPreferencesKey("fx_surround")
         val loud = booleanPreferencesKey("fx_loud")
+        val shuffle = booleanPreferencesKey("player_shuffle")
+        val repeat = intPreferencesKey("player_repeat")
     }
 
     val settings: Flow<UserSettings> = context.dataStore.data.map { it.toSettings() }
@@ -71,6 +73,8 @@ class SettingsRepository(private val context: Context) {
                 surround = this[K.surround] ?: false,
                 loudness = this[K.loud] ?: false,
             ),
+            shuffle = this[K.shuffle] ?: d.shuffle,
+            repeatMode = (this[K.repeat] ?: d.repeatMode).takeIf { it in 0..2 } ?: 0,
         )
     }
 
@@ -95,6 +99,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setCrossfade(v: Boolean) = context.dataStore.edit { it[K.crossfade] = v }
     suspend fun setLrcTree(v: String?) = context.dataStore.edit { if (v == null) it.remove(K.lrcTree) else it[K.lrcTree] = v }
     suspend fun setLastScan(v: Long) = context.dataStore.edit { it[K.lastScan] = v }
+    suspend fun setShuffle(v: Boolean) = context.dataStore.edit { it[K.shuffle] = v }
+    suspend fun setRepeatMode(v: Int) = context.dataStore.edit { it[K.repeat] = v.coerceIn(0, 2) }
     suspend fun incPlaylists() = context.dataStore.edit { it[K.playlists] = (it[K.playlists] ?: 0) + 1 }
 
     /**

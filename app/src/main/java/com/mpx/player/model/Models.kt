@@ -95,6 +95,10 @@ data class UserSettings(
     val lastScan: Long = 0L,
     val playlistsImported: Int = 0,
     val eq: EqSettings = EqSettings(),
+    /** Modo aleatório do player, mantido entre filas e sessões (decisão 1 do usuário, A4). */
+    val shuffle: Boolean = false,
+    /** Player.REPEAT_MODE_* (0 OFF, 1 ONE, 2 ALL), persistido junto com o shuffle. */
+    val repeatMode: Int = 0,
 )
 
 data class EqSettings(
