@@ -1,6 +1,12 @@
 package com.mpx.player
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -39,7 +45,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mpx.player.model.UserSettings
 import com.mpx.player.ui.EqViewModel
@@ -91,6 +100,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun Context.findActivity(): Activity? {
+    var c = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
 private val AUDIO_PERMISSION =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_AUDIO
     else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -102,7 +120,18 @@ private fun MpxRoot(container: AppContainer, settings: UserSettings) {
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, AUDIO_PERMISSION) == PackageManager.PERMISSION_GRANTED)
     }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    // Negada "de vez": após recusar, o sistema não pede mais (sem justificativa a mostrar) -> só em Ajustes.
+    var blocked by remember { mutableStateOf(false) }
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        blocked = !ok && context.findActivity()?.let { !ActivityCompat.shouldShowRequestPermissionRationale(it, AUDIO_PERMISSION) } == true
+    }
+    // Ao voltar das Configurações do sistema com a permissão concedida, segue o fluxo normal.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val now = ContextCompat.checkSelfPermission(context, AUDIO_PERMISSION) == PackageManager.PERMISSION_GRANTED
+        if (now != granted) granted = now
+        if (now) blocked = false
+    }
     val library by container.library.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(granted) {
@@ -141,7 +170,16 @@ private fun MpxRoot(container: AppContainer, settings: UserSettings) {
                     scanned = library.scanned,
                     fileCount = library.tracks.size,
                     eqPreset = settings.eq.preset,
+                    permissionBlocked = blocked,
                     onRequestPermission = { request.launch(AUDIO_PERMISSION) },
+                    onOpenSettings = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                            )
+                        }
+                    },
                     onEnter = { booted = true },
                 )
             } else {
