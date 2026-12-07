@@ -24,7 +24,7 @@ import java.io.File
 class AppContainer(val context: Context, val crashLog: CrashLog) {
     val settings = SettingsRepository(context)
     val overrides = OverrideRepository(context)
-    val library = LibraryRepository(context, overrides)
+    val library = LibraryRepository(context, overrides) { e -> crashLog.record("SCAN", e) }
     val lyrics = LyricsRepository(context)
     val playlistImporter = PlaylistImporter(context)
     val playlists = PlaylistRepository(context)
