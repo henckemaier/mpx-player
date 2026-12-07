@@ -232,6 +232,7 @@ private fun MainContent(
                 shuffle = playerVm::shuffleQueue,
                 clear = playerVm::clearQueue,
                 play = { playerVm.play(); onTab(Tab.PLAY) },
+                openLibrary = { onTab(Tab.LIB) },
             ),
         )
         Tab.EQ -> {
