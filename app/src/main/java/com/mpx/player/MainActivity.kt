@@ -203,7 +203,7 @@ private fun MainContent(
             val favorite by playerVm.favorite.collectAsStateWithLifecycle()
             val playlists by playerVm.playlists.collectAsStateWithLifecycle()
             NowPlayingScreen(
-                player, tech, lyrics, volume, favorite, playlists,
+                player, tech, lyrics, volume, favorite, playlists, playerVm.notices,
                 NowPlayingActions(
                     toggle = playerVm::toggle,
                     next = { playerVm.next() },
@@ -216,6 +216,7 @@ private fun MainContent(
                     openLibrary = { onTab(Tab.LIB) },
                     toggleFavorite = playerVm::toggleFavorite,
                     addToPlaylist = playerVm::addCurrentToPlaylist,
+                    openQueue = { onTab(Tab.QUEUE) },
                 ),
             )
         }
