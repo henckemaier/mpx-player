@@ -94,6 +94,23 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMonoCovers(v: Boolean) = context.dataStore.edit { it[K.mono] = v }
     suspend fun setCrossfade(v: Boolean) = context.dataStore.edit { it[K.crossfade] = v }
     suspend fun setLrcTree(v: String?) = context.dataStore.edit { if (v == null) it.remove(K.lrcTree) else it[K.lrcTree] = v }
+    /**
+     * Pós-restauração de backup: o DataStore (com `lrc_tree`) volta, mas a permissão SAF persistida
+     * não — a URI fica órfã e a busca de letras falha em silêncio. Remove a chave se a pasta não
+     * estiver entre as permissões [granted]. Retorna true se removeu.
+     */
+    suspend fun dropUngrantedLrcTree(granted: Collection<String>): Boolean {
+        var dropped = false
+        context.dataStore.edit {
+            val tree = it[K.lrcTree]
+            if (tree != null && !LrcTreeGrant.isGranted(tree, granted)) {
+                it.remove(K.lrcTree)
+                dropped = true
+            }
+        }
+        return dropped
+    }
+
     suspend fun setLastScan(v: Long) = context.dataStore.edit { it[K.lastScan] = v }
     suspend fun incPlaylists() = context.dataStore.edit { it[K.playlists] = (it[K.playlists] ?: 0) + 1 }
 

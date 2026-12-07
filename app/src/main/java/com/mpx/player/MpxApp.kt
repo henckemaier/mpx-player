@@ -54,6 +54,11 @@ class MpxApp : Application() {
                 // Só contagens/caminhos fixos (nunca valores): confirmação p/ QA via logcat.
                 if (r.changed) android.util.Log.i("MPX", "desktop-sync legado removido: arquivos=${r.removedFiles} chaves=${r.removedKeys}")
             }.onFailure { e -> runCatching { crashLog.record("MIGRACAO", e) } }
+            // Restauração de backup em outro aparelho: pasta .lrc sem permissão SAF vira "sem pasta".
+            runCatching {
+                val granted = contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri.toString() }
+                container.settings.dropUngrantedLrcTree(granted)
+            }.onFailure { e -> runCatching { crashLog.record("MIGRACAO", e) } }
         }
     }
 
