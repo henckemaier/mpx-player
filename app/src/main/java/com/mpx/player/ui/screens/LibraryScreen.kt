@@ -104,6 +104,11 @@ fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, onOpenP
                     if (shown.isEmpty() && ui.query.isNotBlank()) NoResults(ui.query) { vm.setQuery("") }
                     else PlaylistGrid(shown, onOpen = vm::openPlaylist, onNew = { dialog = LibDialog.CreatePlaylist })
                 }
+                ui.scanFailed && ui.totalFiles == 0 -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Txt("> ERRO NO SCAN", size = 12.sp)
+                    Txt("NÃO FOI POSSÍVEL LER A BIBLIOTECA.", size = 11.sp, color = c.dim, maxLines = 2)
+                    TextButton("[ > ESCANEAR DE NOVO ]", Modifier.fillMaxWidth().height(48.dp), onClick = vm::rescan)
+                }
                 ui.totalFiles == 0 -> Column {
                     Txt("> 0 FILES", size = 12.sp)
                     Txt("NENHUM ÁUDIO ENCONTRADO NO APARELHO.", size = 11.sp, color = c.dim, maxLines = 2)

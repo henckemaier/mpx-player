@@ -101,7 +101,7 @@ class Downloader(
             val persisted = runCatching { archive.takeIf { it.isFile }?.readText().orEmpty() }.getOrDefault("")
             val lib = library.state.value
             val inMpx = lib.tracks.count { it.relativePath.startsWith("Music/MPX", ignoreCase = true) }
-            val seed = if (ArchiveLogic.shouldReset(ArchiveLogic.entries(persisted), inMpx, lib.scanned)) "" else persisted
+            val seed = if (ArchiveLogic.shouldReset(ArchiveLogic.entries(persisted), inMpx, lib.scanned && !lib.scanFailed)) "" else persisted
             runCatching { runArchive.writeText(seed) }
 
             val processId = "mpx_dl_${System.currentTimeMillis()}"

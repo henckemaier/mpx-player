@@ -225,6 +225,8 @@ data class LibraryUi(
     val playlists: List<PlaylistUi> = emptyList(),
     val opened: OpenedPlaylist? = null,
     val favoriteKeys: Set<String> = emptySet(),
+    /** Último scan falhou (N2): a LIB mostra erro + ESCANEAR DE NOVO em vez de "0 FILES". */
+    val scanFailed: Boolean = false,
 )
 
 class LibraryViewModel(private val app: AppContainer) : ViewModel() {
@@ -247,14 +249,14 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
         val artists = lib.artists.filter { ok(it.name) }.let { if (asc) it else it.reversed() }
         val tracks = lib.tracks.filter { ok(it.title, it.artist, it.album, it.displayName) }
             .sortedBy { it.title.uppercase() }.let { if (asc) it else it.reversed() }
-        val playlistUis = pls.map { PlaylistUi(it.id, it.name, it.photo, PlaylistLogic.visibleCount(it.trackKeys, lib.scanned) { k -> lib.trackByKey(k) != null }, it.locked) }
+        val playlistUis = pls.map { PlaylistUi(it.id, it.name, it.photo, PlaylistLogic.visibleCount(it.trackKeys, lib.scanned && !lib.scanFailed) { k -> lib.trackByKey(k) != null }, it.locked) }
         val openedPl = opened?.let { id ->
             pls.firstOrNull { it.id == id }?.let { p ->
                 OpenedPlaylist(p.id, p.name, p.photo, p.locked, lib.tracksForKeys(p.trackKeys))
             }
         }
         val favKeys = pls.firstOrNull { it.id == Playlist.FAVORITES_ID }?.trackKeys?.toSet() ?: emptySet()
-        LibraryUi(f, q, asc, albums, artists, tracks, lib.tracks.size, lib.scanned, playlistUis, openedPl, favKeys)
+        LibraryUi(f, q, asc, albums, artists, tracks, lib.tracks.size, lib.scanned, playlistUis, openedPl, favKeys, scanFailed = lib.scanFailed)
     }.state(this, LibraryUi())
 
     fun setFilter(f: LibFilter) {
@@ -264,6 +266,7 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     fun setQuery(q: String) { query.value = q }
     fun toggleSort() = ascending.update { !it }
 
+    fun rescan() { app.library.rescan() }
     fun playAlbum(a: Album) = app.player.play(a.tracks, 0, a.title)
     fun playArtist(a: Artist) = app.player.play(a.tracks, 0, a.name)
     /** Rótulo de origem: "/busca:<query>" com busca ativa; "/all_tracks" sem busca; [label] força outro (ex.: playlist). */
