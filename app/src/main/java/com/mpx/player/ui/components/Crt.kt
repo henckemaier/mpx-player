@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -101,6 +105,27 @@ fun blinkingCursor(): String {
 
 fun Modifier.tap(role: Role = Role.Button, onClick: () -> Unit): Modifier =
     this.clickable(interactionSource = null, indication = null, role = role, onClick = onClick)
+
+/**
+ * Alvo de toque mínimo (48dp, T-2) sem mudar o desenho: o conteúdo continua do mesmo tamanho e
+ * centralizado; só a área ocupada/tocável cresce. Usar DEPOIS do `tap`/`clickable` e ANTES de
+ * qualquer `height` fixo — o pai não pode impor altura menor que o mínimo.
+ */
+fun Modifier.minTouch(min: Dp = 48.dp): Modifier = this.layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val w = constraints.constrainWidth(maxOf(p.width, min.roundToPx()))
+    val h = constraints.constrainHeight(maxOf(p.height, min.roundToPx()))
+    layout(w, h) { p.placeRelative((w - p.width) / 2, (h - p.height) / 2) }
+}
+
+/**
+ * Caixa de 48dp que repassa o toque a [onClick] ao redor de um botão visualmente menor (que também
+ * trata o próprio toque, para manter a inversão ao pressionar).
+ */
+@Composable
+fun TouchBox(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.heightIn(min = 48.dp).tap(onClick = onClick), contentAlignment = Alignment.Center, content = content)
+}
 
 @Composable
 fun Modifier.frame(color: Color = Mpx.colors.line): Modifier = this.border(1.dp, color)

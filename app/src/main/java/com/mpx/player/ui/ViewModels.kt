@@ -195,6 +195,12 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
 
 // ============================================================ BIBLIOTECA
 
+/** Rótulo de origem da fila ao tocar da lista de faixas (B11). PURO (testável em JVM). */
+fun trackSourceLabel(query: String): String {
+    val q = query.trim().lowercase()
+    return if (q.isEmpty()) "/all_tracks" else "/busca:$q"
+}
+
 enum class LibFilter { PLAYLISTS, ALBUNS, ARTISTAS, FAIXAS }
 
 data class PlaylistUi(val id: String, val name: String, val photo: String?, val count: Int, val locked: Boolean)
@@ -260,7 +266,9 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
 
     fun playAlbum(a: Album) = app.player.play(a.tracks, 0, a.title)
     fun playArtist(a: Artist) = app.player.play(a.tracks, 0, a.name)
-    fun playTrack(list: List<Track>, i: Int) = app.player.play(list, i, "/all_tracks")
+    /** Rótulo de origem: "/busca:<query>" com busca ativa; "/all_tracks" sem busca; [label] força outro (ex.: playlist). */
+    fun playTrack(list: List<Track>, i: Int, label: String? = null) =
+        app.player.play(list, i, label ?: trackSourceLabel(query.value))
 
     // ---- playlists
     fun createPlaylist(name: String, photo: Uri?) = viewModelScope.launch {
