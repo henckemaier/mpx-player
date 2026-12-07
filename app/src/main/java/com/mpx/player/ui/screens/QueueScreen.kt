@@ -18,6 +18,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -33,12 +37,14 @@ import com.mpx.player.ui.components.formatTime
 import com.mpx.player.ui.components.frame
 import com.mpx.player.ui.components.tap
 import com.mpx.player.ui.theme.Mpx
+import kotlinx.coroutines.delay
 
 data class QueueActions(
     val pick: (Int) -> Unit,
     val shuffle: () -> Unit,
     val clear: () -> Unit,
     val play: () -> Unit,
+    val openLibrary: () -> Unit,
 )
 
 @Composable
@@ -46,6 +52,10 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions) {
     val listState = rememberLazyListState()
     LaunchedEffect(ui.index) {
         if (ui.index > 2) listState.animateScrollToItem(ui.index - 2)
+    }
+    if (ui.queue.isEmpty()) {
+        QueueEmpty(actions.openLibrary)
+        return
     }
     if (Mpx.landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -63,7 +73,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions) {
         }
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            QueueHeader(ui)
+            QueueHeaderCompact(ui)
             InvertedBar("> DIR /QUEUE", "${ui.queue.size} FILES", glow = false)
             QueueColumnHeaders()
             QueueList(Modifier.weight(1f), ui, listState, actions)
@@ -93,6 +103,31 @@ private fun QueueHeader(ui: PlayerUi) {
     }
 }
 
+/** Cabeçalho do retrato: 3 linhas, sem capa grande, para sobrar altura à lista. */
+@Composable
+private fun QueueHeaderCompact(ui: PlayerUi) {
+    val c = Mpx.colors
+    Column(Modifier.fillMaxWidth().frame().padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Txt("AGORA: ${ui.current?.title?.uppercase() ?: "---"}", size = 12.sp, lineHeight = 17.sp)
+        Txt("FILA: ${ui.queue.size} FAIXAS · ${formatTime(ui.totalMs)}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
+        Txt("ORIGEM: ${ui.sourceLabel.ifEmpty { "/queue.m3u" }}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
+    }
+}
+
+/** Fila vazia: aponta o caminho para a biblioteca em vez de um beco sem saída. */
+@Composable
+private fun QueueEmpty(onOpenLibrary: () -> Unit) {
+    val c = Mpx.colors
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        InvertedBar("> DIR /QUEUE", "0 FILES", glow = false)
+        Column(Modifier.fillMaxWidth().frame().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Txt("> FILA VAZIA.", size = 13.sp, lineHeight = 19.sp)
+            Txt("ESCOLHA ÁLBUM, ARTISTA OU FAIXA EM LIB.", size = 11.sp, color = c.dim, maxLines = 2, lineHeight = 17.sp)
+            TextButton("[ > IR PARA BIBLIOTECA ]", Modifier.fillMaxWidth().height(48.dp), onClick = onOpenLibrary)
+        }
+    }
+}
+
 @Composable
 private fun QueueColumnHeaders() {
     val c = Mpx.colors
@@ -107,12 +142,10 @@ private fun QueueColumnHeaders() {
 private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState, actions: QueueActions) {
     val c = Mpx.colors
     LazyColumn(modifier.fillMaxWidth().frame(), state = listState) {
-        if (ui.queue.isEmpty()) item {
-            Txt("> NENHUM ARQUIVO NA FILA. ESCOLHA UM ÁLBUM EM LIB.", Modifier.padding(10.dp), size = 12.sp, color = c.dim, maxLines = 3)
-        }
-        itemsIndexed(ui.queue) { i, entry ->
+        itemsIndexed(ui.queue, key = { i, entry -> "$i:${entry.id}" }) { i, entry ->
             val tr = entry.track
             val cur = i == ui.index
+            val isNext = !ui.shuffle && i == ui.nextIndex && i != ui.index
             val fg = when {
                 cur -> c.onAccent
                 i < ui.index -> c.dim
@@ -130,13 +163,20 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
                 Txt("%02d".format(i + 1), Modifier.width(34.dp), size = 12.sp, color = fg)
                 val mark = when {
                     cur -> "▶ "
+                    isNext -> "▸ "
                     i < ui.index -> "✓ "
                     else -> ""
                 }
-                Txt(mark + (tr?.displayName?.uppercase() ?: "<ARQUIVO AUSENTE>"), Modifier.weight(1f), size = 12.sp, color = fg)
+                Txt(
+                    mark + (tr?.displayName?.uppercase() ?: "<ARQUIVO AUSENTE>"), Modifier.weight(1f), size = 12.sp,
+                    color = if (tr == null && !cur) c.dim else fg,
+                )
                 Txt(if (tr == null) "--:--" else formatTime(tr.durationMs), Modifier.width(52.dp), size = 12.sp, color = fg, align = TextAlign.End)
             }
             DashedDivider()
+            if (cur && !ui.shuffle && i < ui.queue.lastIndex) {
+                Txt("── A SEGUIR ──", Modifier.fillMaxWidth().padding(vertical = 4.dp), size = 10.sp, color = c.dim, align = TextAlign.Center)
+            }
         }
     }
 }
@@ -152,10 +192,25 @@ private fun QueueTotals(ui: PlayerUi) {
 
 @Composable
 private fun QueueButtons(ui: PlayerUi, actions: QueueActions) {
+    // CLEAR pede confirmação: 1º toque arma por 3 s, 2º toque dentro do prazo limpa.
+    var confirming by remember { mutableStateOf(false) }
+    LaunchedEffect(confirming) {
+        if (confirming) {
+            delay(3_000)
+            confirming = false
+        }
+    }
     Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val m = Modifier.weight(1f).fillMaxHeight()
         TextButton("SHUFFLE", m, onClick = actions.shuffle)
-        TextButton("CLEAR", m, onClick = actions.clear)
+        TextButton(if (confirming) "CONFIRMAR?" else "CLEAR", m, filled = confirming) {
+            if (confirming) {
+                confirming = false
+                actions.clear()
+            } else {
+                confirming = true
+            }
+        }
         TextButton(if (ui.isPlaying) "▶ PLAYING" else "▶ PLAY", m, filled = true, onClick = actions.play)
     }
 }

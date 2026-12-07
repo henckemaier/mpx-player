@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -101,6 +106,27 @@ fun blinkingCursor(): String {
 fun Modifier.tap(role: Role = Role.Button, onClick: () -> Unit): Modifier =
     this.clickable(interactionSource = null, indication = null, role = role, onClick = onClick)
 
+/**
+ * Alvo de toque mínimo (48dp, T-2) sem mudar o desenho: o conteúdo continua do mesmo tamanho e
+ * centralizado; só a área ocupada/tocável cresce. Usar DEPOIS do `tap`/`clickable` e ANTES de
+ * qualquer `height` fixo — o pai não pode impor altura menor que o mínimo.
+ */
+fun Modifier.minTouch(min: Dp = 48.dp): Modifier = this.layout { measurable, constraints ->
+    val p = measurable.measure(constraints)
+    val w = constraints.constrainWidth(maxOf(p.width, min.roundToPx()))
+    val h = constraints.constrainHeight(maxOf(p.height, min.roundToPx()))
+    layout(w, h) { p.placeRelative((w - p.width) / 2, (h - p.height) / 2) }
+}
+
+/**
+ * Caixa de 48dp que repassa o toque a [onClick] ao redor de um botão visualmente menor (que também
+ * trata o próprio toque, para manter a inversão ao pressionar).
+ */
+@Composable
+fun TouchBox(onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.heightIn(min = 48.dp).tap(onClick = onClick), contentAlignment = Alignment.Center, content = content)
+}
+
 @Composable
 fun Modifier.frame(color: Color = Mpx.colors.line): Modifier = this.border(1.dp, color)
 
@@ -152,7 +178,7 @@ fun MpxNav(selected: Tab, onSelect: (Tab) -> Unit) {
                     .weight(1f)
                     .fillMaxHeight()
                     .background(if (on) c.accent else Color.Transparent)
-                    .tap { onSelect(tab) },
+                    .selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab, onClick = { onSelect(tab) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Txt(tab.label, size = 20.sp, display = true, color = if (on) c.onAccent else c.accent)
@@ -174,7 +200,7 @@ fun MpxNavRail(selected: Tab, onSelect: (Tab) -> Unit) {
                     .fillMaxWidth()
                     .weight(1f)
                     .background(if (on) c.accent else Color.Transparent)
-                    .tap { onSelect(tab) },
+                    .selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab, onClick = { onSelect(tab) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Txt(tab.label, size = 16.sp, display = true, color = if (on) c.onAccent else c.accent, align = TextAlign.Center)
@@ -268,19 +294,25 @@ fun TextButton(
 @Composable
 fun IconButton(
     icon: ImageVector,
+    contentDescription: String,
     modifier: Modifier = Modifier,
     filled: Boolean = false,
     border: Color? = null,
     tint: Color? = null,
     iconSize: Dp = 24.dp,
+    /** Microrrótulo sob o ícone (ex.: "SHUF"); visual apenas, o leitor de tela usa [contentDescription]. */
+    label: String? = null,
     onClick: () -> Unit,
 ) = MpxButton(modifier, filled, border, tint, onClick) { fg ->
-    androidx.compose.foundation.Image(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier.size(iconSize),
-        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(fg),
-    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Image(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(iconSize),
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(fg),
+        )
+        if (label != null) Txt(label, size = 9.sp, color = fg, lineHeight = 10.sp, align = TextAlign.Center)
+    }
 }
 
 /**

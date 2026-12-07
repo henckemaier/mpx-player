@@ -43,7 +43,10 @@ fun BootScreen(
     scanned: Boolean,
     fileCount: Int,
     eqPreset: String,
+    /** Permissão negada "de vez": o sistema não mostra mais o diálogo, só dá para ativar em Ajustes. */
+    permissionBlocked: Boolean,
     onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
     onEnter: () -> Unit,
 ) {
     val c = Mpx.colors
@@ -73,17 +76,17 @@ fun BootScreen(
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     BootBranding()
                 }
-                BootLog(Modifier.weight(1f).fillMaxHeight(), hasPermission, scanned, fileCount, eqPreset, step, bar, ready)
+                BootLog(Modifier.weight(1f).fillMaxHeight(), hasPermission, permissionBlocked, scanned, fileCount, eqPreset, step, bar, ready)
             }
-            BootButton(hasPermission, ready, onRequestPermission, onEnter)
+            BootButton(hasPermission, permissionBlocked, ready, onRequestPermission, onOpenSettings, onEnter)
             BootFooter()
         }
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BootHeader()
             BootBranding()
-            BootLog(Modifier.fillMaxWidth().weight(1f), hasPermission, scanned, fileCount, eqPreset, step, bar, ready)
-            BootButton(hasPermission, ready, onRequestPermission, onEnter)
+            BootLog(Modifier.fillMaxWidth().weight(1f), hasPermission, permissionBlocked, scanned, fileCount, eqPreset, step, bar, ready)
+            BootButton(hasPermission, permissionBlocked, ready, onRequestPermission, onOpenSettings, onEnter)
             BootFooter()
         }
     }
@@ -119,6 +122,7 @@ private fun BootBranding() {
 private fun BootLog(
     modifier: Modifier,
     hasPermission: Boolean,
+    permissionBlocked: Boolean,
     scanned: Boolean,
     fileCount: Int,
     eqPreset: String,
@@ -147,7 +151,11 @@ private fun BootLog(
             if (!hasPermission) {
                 Spacer(Modifier.height(8.dp))
                 Txt("ACESSO NEGADO A /music", size = 12.sp, color = c.accent)
-                Txt("O MPX PRECISA LER SEUS ARQUIVOS DE ÁUDIO.", size = 11.sp, color = c.dim, maxLines = 2)
+                Txt(
+                    if (permissionBlocked) "ATIVE \"MÚSICA E ÁUDIO\" EM AJUSTES > PERMISSÕES."
+                    else "O MPX PRECISA LER SEUS ARQUIVOS DE ÁUDIO.",
+                    size = 11.sp, color = c.dim, maxLines = 2,
+                )
             } else {
                 Spacer(Modifier.height(10.dp))
                 Txt(if (ready) "USER_PROFILE LOADED" else "LOADING USER_PROFILE ...", size = 12.sp, color = c.dim)
@@ -159,8 +167,19 @@ private fun BootLog(
 }
 
 @Composable
-private fun BootButton(hasPermission: Boolean, ready: Boolean, onRequestPermission: () -> Unit, onEnter: () -> Unit) {
+private fun BootButton(
+    hasPermission: Boolean,
+    permissionBlocked: Boolean,
+    ready: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onEnter: () -> Unit,
+) {
     when {
+        !hasPermission && permissionBlocked -> TextButton(
+            "[ ABRIR AJUSTES ]", Modifier.fillMaxWidth().height(54.dp), filled = true, size = 26.sp, display = true,
+            onClick = onOpenSettings,
+        )
         !hasPermission -> TextButton(
             "[ GRANT ACCESS ]", Modifier.fillMaxWidth().height(54.dp), filled = true, size = 26.sp, display = true,
             onClick = onRequestPermission,

@@ -33,6 +33,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -45,6 +48,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -70,6 +77,8 @@ import com.mpx.player.ui.components.frame
 import com.mpx.player.ui.components.tap
 import com.mpx.player.ui.theme.Mpx
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -85,6 +94,7 @@ data class NowPlayingActions(
     val openLibrary: () -> Unit,
     val toggleFavorite: () -> Unit,
     val addToPlaylist: (String) -> Unit,
+    val openQueue: () -> Unit,
 )
 
 @Composable
@@ -95,32 +105,47 @@ fun NowPlayingScreen(
     volume: VolumeState,
     favorite: Boolean,
     playlists: List<Playlist>,
+    notices: Flow<String>,
     actions: NowPlayingActions,
 ) {
     var showPicker by remember { mutableStateOf(false) }
+    // Linhas avulsas do CMD.LOG: mudanças de modo (não a composição inicial) e avisos do player.
+    val extraLog = remember { mutableStateListOf<String>() }
+    val latest = rememberUpdatedState(ui)
+    LaunchedEffect(Unit) {
+        launch { snapshotFlow { latest.value.shuffle }.drop(1).collect { extraLog.addLog(if (it) "> SHUFFLE ON" else "> SHUFFLE OFF") } }
+        launch {
+            snapshotFlow { latest.value.repeat }.drop(1).collect {
+                extraLog.addLog(
+                    when (it) { RepeatMode.ALL -> "> REPEAT ALL"; RepeatMode.ONE -> "> REPEAT ONE"; RepeatMode.OFF -> "> REPEAT OFF" },
+                )
+            }
+        }
+        launch { notices.collect { extraLog.addLog(it) } }
+    }
     if (Mpx.landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(0.44f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 InvertedBar("> NOW PLAYING", trkLabel(ui))
                 NpCoverMeta(ui, tech)
-                NpTitle(ui)
+                NpTitle(ui, actions.openQueue)
                 Spectrum(ui.isPlaying)
             }
             Column(Modifier.weight(0.56f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NpProgress(ui, actions)
                 NpTransport(ui, actions, favorite) { showPicker = true }
                 VolumeRow(volume, actions.setVolume, actions.mute)
-                Console(Modifier.weight(1f), ui, tech, lyrics, onEmpty = actions.openLibrary)
+                Console(Modifier.weight(1f), ui, tech, lyrics, onEmpty = actions.openLibrary, extraLog = extraLog)
             }
         }
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             InvertedBar("> NOW PLAYING", trkLabel(ui))
             NpCoverMeta(ui, tech)
-            NpTitle(ui)
+            NpTitle(ui, actions.openQueue)
             NpProgress(ui, actions)
             NpTransport(ui, actions, favorite) { showPicker = true }
-            NpConsoleRegionPortrait(Modifier.weight(1f), ui, tech, lyrics, volume, actions)
+            NpConsoleRegionPortrait(Modifier.weight(1f), ui, tech, lyrics, volume, actions, extraLog)
         }
     }
     if (showPicker) {
@@ -130,6 +155,36 @@ fun NowPlayingScreen(
             onDismiss = { showPicker = false },
         )
     }
+}
+
+/** Mantém só as últimas linhas extras do CMD.LOG. */
+private fun MutableList<String>.addLog(line: String) {
+    add(line)
+    while (size > 6) removeAt(0)
+}
+
+/** Texto da linha "▸ PRÓXIMA: ..." sob o título; null = não mostrar (fila vazia). */
+internal fun nextLineText(ui: PlayerUi): String? = nextLineText(
+    queueSize = ui.queue.size, shuffle = ui.shuffle, repeat = ui.repeat, nextIndex = ui.nextIndex,
+    next = ui.queue.getOrNull(ui.nextIndex)?.track?.let { it.title to it.artist },
+)
+
+/** Versão PURA (testável em JVM). [next] = (título, artista) da próxima, ou null se o arquivo está ausente. */
+internal fun nextLineText(
+    queueSize: Int,
+    shuffle: Boolean,
+    repeat: RepeatMode,
+    nextIndex: Int,
+    next: Pair<String, String>?,
+): String? {
+    if (queueSize <= 0) return null
+    val head = "▸ PRÓXIMA: "
+    if (shuffle) return head + "(ALEATÓRIA)"
+    if (repeat == RepeatMode.ONE) return head + "REPETE ESTA FAIXA"
+    if (nextIndex !in 0 until queueSize) return head + "— FIM DA FILA"
+    val nn = "%02d".format(nextIndex + 1)
+    val (title, artist) = next ?: return "$head$nn <ARQUIVO AUSENTE>"
+    return "$head$nn ${title.uppercase()} - ${artist.uppercase()}"
 }
 
 private fun trkLabel(ui: PlayerUi) =
@@ -158,7 +213,7 @@ private fun NpCoverMeta(ui: PlayerUi, tech: TechInfo) {
 }
 
 @Composable
-private fun NpTitle(ui: PlayerUi) {
+private fun NpTitle(ui: PlayerUi, onOpenQueue: () -> Unit) {
     val c = Mpx.colors
     val t = ui.current
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -167,6 +222,13 @@ private fun NpTitle(ui: PlayerUi) {
             Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2_000),
             size = 40.sp, display = true, glow = true, lineHeight = 40.sp,
         )
+        nextLineText(ui)?.let {
+            Txt(
+                it,
+                Modifier.fillMaxWidth().tap(onClick = onOpenQueue).basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2_500),
+                size = 11.sp, color = c.dim,
+            )
+        }
         Txt(
             t?.dosPath ?: "C:\\MUSIC\\> _",
             Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 3_000),
@@ -195,16 +257,24 @@ private fun NpTransport(ui: PlayerUi, actions: NowPlayingActions, favorite: Bool
     Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val m = Modifier.weight(1f).fillMaxHeight()
         IconButton(
-            MpxIcons.Shuffle, m, border = if (ui.shuffle) c.accent else c.line,
-            tint = if (ui.shuffle) c.accent else c.dim, iconSize = 22.dp, onClick = actions.shuffle,
+            MpxIcons.Shuffle, "Embaralhar: " + if (ui.shuffle) "ligado" else "desligado", m,
+            filled = ui.shuffle, border = if (ui.shuffle) c.accent else c.line,
+            tint = if (ui.shuffle) c.accent else c.dim, iconSize = 22.dp,
+            label = if (ui.shuffle) "SHUF" else null, onClick = actions.shuffle,
         )
-        IconButton(MpxIcons.Prev, m, border = c.accent, onClick = actions.previous)
-        IconButton(if (ui.isPlaying) MpxIcons.Pause else MpxIcons.Play, m, filled = true, onClick = actions.toggle)
-        IconButton(MpxIcons.Next, m, border = c.accent, onClick = actions.next)
+        IconButton(MpxIcons.Prev, "Anterior", m, border = c.accent, onClick = actions.previous)
         IconButton(
-            if (ui.repeat == RepeatMode.ONE) MpxIcons.RepeatOne else MpxIcons.Repeat, m,
-            border = if (ui.repeat != RepeatMode.OFF) c.accent else c.line,
-            tint = if (ui.repeat != RepeatMode.OFF) c.accent else c.dim, iconSize = 22.dp, onClick = actions.repeat,
+            if (ui.isPlaying) MpxIcons.Pause else MpxIcons.Play, if (ui.isPlaying) "Pausar" else "Tocar", m,
+            filled = true, onClick = actions.toggle,
+        )
+        IconButton(MpxIcons.Next, "Próxima", m, border = c.accent, onClick = actions.next)
+        IconButton(
+            if (ui.repeat == RepeatMode.ONE) MpxIcons.RepeatOne else MpxIcons.Repeat,
+            "Repetir: " + when (ui.repeat) { RepeatMode.OFF -> "desligado"; RepeatMode.ALL -> "todas"; RepeatMode.ONE -> "uma faixa" }, m,
+            filled = ui.repeat != RepeatMode.OFF, border = if (ui.repeat != RepeatMode.OFF) c.accent else c.line,
+            tint = if (ui.repeat != RepeatMode.OFF) c.accent else c.dim, iconSize = 22.dp,
+            label = when (ui.repeat) { RepeatMode.ALL -> "ALL"; RepeatMode.ONE -> "1"; RepeatMode.OFF -> null },
+            onClick = actions.repeat,
         )
         BookmarkButton(favorite, m, onTap = actions.toggleFavorite, onLong = onLongFavorite)
     }
@@ -219,11 +289,17 @@ private fun BookmarkButton(favorite: Boolean, modifier: Modifier, onTap: () -> U
         modifier
             .background(if (favorite) c.accent else c.bg)
             .frame(if (favorite) c.accent else c.line)
-            .combinedClickable(onClick = onTap, onLongClick = onLong),
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = if (favorite) "Remover dos favoritos" else "Favoritar",
+                onClick = onTap,
+                onLongClickLabel = "Escolher playlist",
+                onLongClick = onLong,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            if (favorite) MpxIcons.BookmarkOn else MpxIcons.Bookmark, null,
+            if (favorite) MpxIcons.BookmarkOn else MpxIcons.Bookmark, if (favorite) "Remover dos favoritos" else "Favoritar",
             Modifier.size(22.dp),
             colorFilter = ColorFilter.tint(if (favorite) c.onAccent else c.accent),
         )
@@ -243,12 +319,12 @@ private fun PlaylistPickerDialog(playlists: List<Playlist>, onPick: (String) -> 
                 playlists.forEach { p ->
                     Txt(
                         "  " + (if (p.locked) "♥ " else "") + p.name.uppercase(),
-                        Modifier.fillMaxWidth().height(40.dp).tap { onPick(p.id) }.padding(vertical = 11.dp),
+                        Modifier.fillMaxWidth().height(48.dp).tap { onPick(p.id) }.padding(vertical = 15.dp),
                         size = 13.sp,
                     )
                 }
             }
-            TextButton("CANCELAR", Modifier.fillMaxWidth().height(40.dp), onClick = onDismiss)
+            TextButton("CANCELAR", Modifier.fillMaxWidth().height(48.dp), onClick = onDismiss)
         }
     }
 }
@@ -259,7 +335,7 @@ private fun VolumeRow(volume: VolumeState, onSet: (Float) -> Unit, onMute: () ->
     val lit = if (volume.muted || volume.max == 0) 0 else (volume.level * 20f / volume.max).roundToInt()
     Row(Modifier.fillMaxWidth().height(44.dp).frame(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(
-            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume,
+            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume, if (volume.muted) "Ativar som" else "Silenciar",
             Modifier.width(44.dp).fillMaxHeight(), border = c.bg, iconSize = 22.dp, onClick = onMute,
         )
         Box(Modifier.width(1.dp).fillMaxHeight().background(c.line))
@@ -311,6 +387,7 @@ private fun NpConsoleRegionPortrait(
     lyrics: List<LyricLine>,
     volume: VolumeState,
     actions: NowPlayingActions,
+    extraLog: List<String>,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -329,7 +406,7 @@ private fun NpConsoleRegionPortrait(
         }
         Console(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(consoleDp),
-            ui, tech, lyrics, onEmpty = actions.openLibrary,
+            ui, tech, lyrics, onEmpty = actions.openLibrary, extraLog = extraLog,
             contentEndPadding = if (standingVolume) 52.dp else 0.dp,
             topBar = {
                 ConsoleGrip(
@@ -407,7 +484,7 @@ private fun VerticalVolume(volume: VolumeState, onSet: (Float) -> Unit, onMute: 
             }
         }
         IconButton(
-            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume,
+            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume, if (volume.muted) "Ativar som" else "Silenciar",
             Modifier.fillMaxWidth().height(40.dp), border = c.bg, iconSize = 20.dp, onClick = onMute,
         )
     }
@@ -457,6 +534,7 @@ private fun Console(
     tech: TechInfo,
     lyrics: List<LyricLine>,
     onEmpty: () -> Unit,
+    extraLog: List<String> = emptyList(),
     contentEndPadding: Dp = 0.dp,
     topBar: (@Composable () -> Unit)? = null,
 ) {
@@ -465,7 +543,7 @@ private fun Console(
     val curIdx = lyrics.indexOfLast { it.timeMs <= ui.positionMs }
     Column(modifier.fillMaxWidth().background(c.bg).frame()) {
         topBar?.invoke()
-        Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             ConsoleTab(">_ CMD.LOG", !lyricMode) { lyricMode = false }
             ConsoleTab("♪ LYRICS.LRC", lyricMode) { lyricMode = true }
             Box(Modifier.weight(1f))
@@ -476,7 +554,7 @@ private fun Console(
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
         Box(Modifier.fillMaxSize().clipToBounds().padding(start = 10.dp, end = 10.dp + contentEndPadding, top = 6.dp, bottom = 6.dp)) {
-            if (!lyricMode) CmdLog(ui, tech, onEmpty) else LyricsView(lyrics, curIdx, ui.positionMs, ui.isPlaying)
+            if (!lyricMode) CmdLog(ui, tech, onEmpty, extraLog) else LyricsView(lyrics, curIdx, ui.positionMs, ui.isPlaying)
         }
     }
 }
@@ -494,7 +572,7 @@ private fun ConsoleTab(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CmdLog(ui: PlayerUi, tech: TechInfo, onEmpty: () -> Unit) {
+private fun CmdLog(ui: PlayerUi, tech: TechInfo, onEmpty: () -> Unit, extraLog: List<String>) {
     val c = Mpx.colors
     val t = ui.current
     val cursor = blinkingCursor()
@@ -512,6 +590,9 @@ private fun CmdLog(ui: PlayerUi, tech: TechInfo, onEmpty: () -> Unit) {
             "> SRC ${ui.sourceLabel.ifEmpty { t.album }.uppercase()}",
         )
         lines.forEach { Txt(it, size = 11.sp, color = c.dim, lineHeight = 17.sp) }
+        Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            extraLog.forEach { Txt(it, size = 11.sp, color = c.dim, lineHeight = 17.sp) }
+        }
         val last = when {
             t == null -> "> WAITING"
             ui.error != null -> "> ${ui.error}"
