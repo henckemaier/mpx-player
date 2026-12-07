@@ -127,8 +127,7 @@ class PlaybackService : MediaSessionService() {
 
             // A2: faixa apagada/ilegível não trava mais a fila; pula até MAX_CONSECUTIVE_SKIPS seguidas.
             override fun onPlayerError(error: PlaybackException) {
-                if (!shouldSkipOnError(error.errorCode) || consecutiveSkips >= MAX_CONSECUTIVE_SKIPS) return
-                if (!player.hasNextMediaItem()) return
+                if (!nextSkipAllowed(consecutiveSkips, error.errorCode, player.hasNextMediaItem())) return
                 consecutiveSkips++
                 // Fora do callback do erro (o player acabou de ir p/ IDLE); mesma thread (Main).
                 scope.launch(Dispatchers.Main) {

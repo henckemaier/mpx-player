@@ -38,6 +38,47 @@ fun shouldSkipOnError(errorCode: Int): Boolean = errorCode in 2000..4999 &&
 /** Máximo de faixas puladas seguidas por erro antes de desistir (fila inteira inválida). */
 const val MAX_CONSECUTIVE_SKIPS = 5
 
+/** A2: pode pular mais uma? Erro pulável, abaixo do limite de pulos seguidos e com próxima. PURO. */
+fun nextSkipAllowed(consecutive: Int, errorCode: Int, hasNext: Boolean): Boolean =
+    hasNext && consecutive < MAX_CONSECUTIVE_SKIPS && shouldSkipOnError(errorCode)
+
+/**
+ * L5: NEXT deve avisar "> FIM DA FILA"? Fila não vazia, sem próxima e fora do REPEAT ONE
+ * ([repeatMode] = Player.REPEAT_MODE_*, 1 = ONE). PURO.
+ */
+fun shouldAnnounceEndOfQueue(count: Int, hasNext: Boolean, repeatMode: Int): Boolean =
+    count > 0 && !hasNext && repeatMode != 1
+
+/**
+ * A9: índice onde o PLAY recomeça com a fila terminada: a 1ª da ordem embaralhada com shuffle
+ * ligado, senão a 1ª da timeline; timeline vazia -> 0. PURO.
+ */
+fun firstWindowToRestart(isEmpty: Boolean, firstShuffled: Int, firstLinear: Int, shuffle: Boolean): Int =
+    if (isEmpty) 0 else if (shuffle) firstShuffled else firstLinear
+
+/**
+ * A13: guarda só o ÚLTIMO comando dado antes de conectar e o entrega uma vez ao conectar.
+ * Genérico (T = o controller) p/ teste JVM sem Media3.
+ */
+class PendingCommand<T> {
+    private var cmd: ((T) -> Unit)? = null
+    val isPending: Boolean get() = cmd != null
+
+    /** Guarda [c] no lugar do anterior. Retorna true se não havia nenhum pendente. */
+    fun set(c: (T) -> Unit): Boolean {
+        val first = cmd == null
+        cmd = c
+        return first
+    }
+
+    /** Roda e limpa o pendente (se houver). */
+    fun flush(target: T) {
+        val c = cmd ?: return
+        cmd = null
+        c(target)
+    }
+}
+
 /**
  * Volume alvo do crossfade (A10/E25). PURO.
  * - fade-in em curso tem prioridade;

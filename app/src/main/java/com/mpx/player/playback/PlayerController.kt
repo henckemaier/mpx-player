@@ -64,7 +64,7 @@ class PlayerController(
     private var connecting: Job? = null
     private var ticker: Job? = null
     /** A13: último comando dado antes de o MediaController conectar; roda assim que conectar. */
-    private var pending: ((MediaController) -> Unit)? = null
+    private val pending = PendingCommand<MediaController>()
     private val audio = context.getSystemService(AudioManager::class.java)
 
     private val _state = MutableStateFlow(PlayerState())
@@ -111,7 +111,7 @@ class PlayerController(
             controller = c
             c.addListener(listener)
             refresh()
-            pending?.let { cmd -> pending = null; cmd(c) }
+            pending.flush(c)
         }
     }
 
@@ -122,8 +122,7 @@ class PlayerController(
     private fun withController(cmd: (MediaController) -> Unit) {
         val c = controller
         if (c != null) { cmd(c); return }
-        if (pending == null) _notices.tryEmit("> CONECTANDO AO PLAYER...")
-        pending = cmd
+        if (pending.set(cmd)) _notices.tryEmit("> CONECTANDO AO PLAYER...")
         connect()
     }
 
@@ -183,7 +182,13 @@ class PlayerController(
             if (c.playbackState == Player.STATE_ENDED) {
                 // A9: recomeça pela 1ª da ORDEM (embaralhada se o shuffle estiver ligado).
                 val tl = c.currentTimeline
-                c.seekTo(if (tl.isEmpty) 0 else tl.getFirstWindowIndex(c.shuffleModeEnabled), 0)
+                val first = firstWindowToRestart(
+                    tl.isEmpty,
+                    if (tl.isEmpty) 0 else tl.getFirstWindowIndex(true),
+                    if (tl.isEmpty) 0 else tl.getFirstWindowIndex(false),
+                    c.shuffleModeEnabled,
+                )
+                c.seekTo(first, 0)
             }
             c.prepare(); c.play()
         }
@@ -195,7 +200,7 @@ class PlayerController(
     fun next() = withController { c ->
         clearErrorByUser()
         // L5: NEXT na última com repeat OFF não fazia nada nem avisava.
-        if (c.mediaItemCount > 0 && !c.hasNextMediaItem() && c.repeatMode != Player.REPEAT_MODE_ONE) {
+        if (shouldAnnounceEndOfQueue(c.mediaItemCount, c.hasNextMediaItem(), c.repeatMode)) {
             _notices.tryEmit("> FIM DA FILA")
         }
         c.seekToNext()
