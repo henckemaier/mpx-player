@@ -22,6 +22,28 @@ fun shuffledWithFirst(n: Int, first: Int, random: Random = Random.Default, last:
 }
 
 /**
+ * N1: entrou na ÚLTIMA faixa da ordem embaralhada (com shuffle + REPEAT ALL). É aí que a próxima
+ * volta é sorteada: a atual (última da volta velha) vira a 1ª da nova, então a 1ª e a última
+ * mudam a cada volta e cada faixa toca uma vez por volta. n < 3: nada a sortear. PURO.
+ */
+fun isEnteringLastOfOrder(n: Int, currentIndex: Int, lastInOrder: Int): Boolean =
+    n >= 3 && currentIndex >= 0 && currentIndex == lastInOrder
+
+/**
+ * N1: ordem da próxima volta. [current] primeiro (já está tocando) e o resto sorteado; com n >= 4
+ * a faixa que tocou logo antes ([previous]) não pode ser a seguinte (evita "Y, Z, Y"). Com n == 3
+ * a restrição forçaria sempre a mesma ordem, então fica livre. PURO.
+ */
+fun lapOrder(n: Int, current: Int, previous: Int, random: Random = Random.Default): IntArray {
+    val order = shuffledWithFirst(n, current, random)
+    if (n >= 4 && order[1] == previous && previous != order[0]) {
+        val j = 2 + random.nextInt(n - 2)
+        order[1] = order[j].also { order[j] = order[1] }
+    }
+    return order
+}
+
+/**
  * Volta completa do REPEAT ALL com shuffle: a transição automática saiu da ÚLTIMA da ordem
  * embaralhada e entrou na PRIMEIRA. Só aí sorteamos uma ordem nova (A6). PURO.
  */

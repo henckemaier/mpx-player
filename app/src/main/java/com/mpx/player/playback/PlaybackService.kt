@@ -104,13 +104,19 @@ class PlaybackService : MediaSessionService() {
                 }
                 val prev = lastIndex
                 lastIndex = player.currentMediaItemIndex
-                // A6: cada volta do REPEAT ALL com shuffle ganha ordem nova (a atual segue primeiro).
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                // A6/N1: com shuffle + REPEAT ALL, ao ENTRAR na última da ordem sorteamos a próxima volta
+                // com ela primeiro. Assim a 1ª e a última mudam a cada volta (antes ficavam fixas) e
+                // cada faixa continua tocando uma vez por volta.
+                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
                     player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL
                 ) {
                     val tl = player.currentTimeline
-                    if (!tl.isEmpty && isShuffleLap(prev, lastIndex, tl.getLastWindowIndex(true), tl.getFirstWindowIndex(true))) {
-                        reshuffleCurrentFirst(player, last = prev)
+                    val n = player.mediaItemCount
+                    if (!tl.isEmpty && isEnteringLastOfOrder(n, lastIndex, tl.getLastWindowIndex(true))) {
+                        val order = lapOrder(n, lastIndex, prev, Random.Default)
+                        if (order.size == player.mediaItemCount) {
+                            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, Random.nextLong()))
+                        }
                     }
                 }
             }
