@@ -2,6 +2,7 @@ package com.mpx.player.data
 
 import com.mpx.player.playback.MAX_CONSECUTIVE_SKIPS
 import com.mpx.player.playback.nextSkipAllowed
+import com.mpx.player.playback.lapOrder
 import com.mpx.player.playback.shuffledWithFirst
 import androidx.media3.common.PlaybackException
 import org.junit.Assert.assertEquals
@@ -46,33 +47,31 @@ class Delta2Test {
         assertTrue("chi2(5 gl)=$chi (critico 0,001=20,5)", chi < 20.5)
     }
 
-    /** Simula voltas do REPEAT ALL como o PlaybackService: atual=primeira da ordem, last=a que acabou (ultima da ordem). */
+    /** Voltas do REPEAT ALL como o PlaybackService (N1): ao ENTRAR na ultima, nova ordem com ela primeiro. */
     private fun laps(n: Int, count: Int, seed: Int): List<List<Int>> {
         val rnd = Random(seed)
         var order = shuffledWithFirst(n, 0, rnd).toList()
         val out = mutableListOf(order)
         repeat(count) {
-            val ended = order.last(); val entering = order.first()
-            order = shuffledWithFirst(n, entering, rnd, last = ended).toList()
+            val pivot = order.last(); val before = if (n >= 2) order[n - 2] else -1
+            order = lapOrder(n, pivot, before, rnd).toList()
             out += order
         }
         return out
     }
 
-    @Test fun `B3 CARACTERIZACAO - nas voltas seguintes a primeira e a ultima ficam FIXAS (so o meio muda)`() {
+    @Test fun `N1 primeira e ultima VARIAM entre voltas (substitui a caracterizacao antiga de B3)`() {
         val l = laps(10, 40, 1)
-        assertEquals("primeira sempre a mesma", 1, l.drop(1).map { it.first() }.toSet().size)
-        assertEquals("ultima sempre a mesma", 1, l.drop(1).map { it.last() }.toSet().size)
-        assertTrue("o meio varia", l.drop(1).map { it.subList(1, 9) }.toSet().size > 30)
+        assertTrue(l.drop(1).map { it.first() }.toSet().size > 5)
+        assertTrue(l.drop(1).map { it.last() }.toSet().size > 5)
     }
 
-    @Test fun `B3 CARACTERIZACAO - com 3 faixas a ordem nunca muda depois da primeira volta`() {
-        val l = laps(3, 20, 3)
-        assertEquals(1, l.drop(1).toSet().size)
+    @Test fun `N1 com 3 faixas a ordem agora muda entre voltas`() {
+        assertTrue(laps(3, 200, 3).drop(1).toSet().size > 2)   // com a atual sempre primeira, as 6 ordens sao alcancaveis
     }
 
-    @Test fun `B3 com 4 faixas ha so 2 ordens possiveis nas voltas`() {
-        assertTrue(laps(4, 60, 5).drop(1).toSet().size <= 2)
+    @Test fun `N1 com 4 faixas a ordem varia (mais de 2 ordens)`() {
+        assertTrue(laps(4, 100, 5).drop(1).toSet().size > 2)
     }
 
     // ------------------------------------------------------------ M1 afterScan
@@ -93,7 +92,7 @@ class Delta2Test {
             assertTrue(afterScan(emptyList(), Result.failure(t)).failed)
     }
 
-    @Test fun `M1 RISCO - falha do 1o scan (scanned true e lista vazia) faz ArchiveLogic_shouldReset zerar o historico do yt-dlp`() {
+    @Test fun `M1 ArchiveLogic sozinho ainda zera com scanned true (por isso o Downloader precisa combinar com scanFailed - N2)`() {
         // O Downloader decide com lib.scanned && 0 faixas em Music/MPX; nao consulta scanFailed.
         val out = afterScan(emptyList(), Result.failure(RuntimeException("MediaStore")))
         val inMpx = out.tracks.count { true }
