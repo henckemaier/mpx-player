@@ -134,6 +134,9 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
 
     val volume: StateFlow<VolumeState> = player.volume
 
+    /** Linhas avulsas p/ o CMD.LOG vindas do player (ex.: "> FIM DA FILA"). */
+    val notices: kotlinx.coroutines.flow.SharedFlow<String> = player.notices
+
     init {
         viewModelScope.launch {
             while (true) {
