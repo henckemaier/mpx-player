@@ -57,10 +57,19 @@ private fun <T> kotlinx.coroutines.flow.Flow<T>.state(vm: ViewModel, initial: T)
 
 // ============================================================ PLAYER (Now Playing + Fila)
 
+/**
+ * Item da fila ALINHADO com a fila real do player (A1): [track] é null quando o id não está mais
+ * na biblioteca (faixa excluída, arquivo movido, SD removido). A UI mostra `<ARQUIVO AUSENTE>`.
+ */
+data class QueueEntry(val id: Long, val track: Track?)
+
 data class PlayerUi(
     val current: Track? = null,
-    val queue: List<Track> = emptyList(),
+    /** Mesmo tamanho e mesma ordem da fila do player: [index] vale direto aqui (A1/A15). */
+    val queue: List<QueueEntry> = emptyList(),
     val index: Int = -1,
+    /** Próxima faixa REAL segundo o player (respeita repeat ALL); -1 = fim da fila. Com shuffle, ver [shuffle]. */
+    val nextIndex: Int = -1,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -69,9 +78,33 @@ data class PlayerUi(
     val sourceLabel: String = "",
     val error: String? = null,
 ) {
-    val totalMs: Long get() = queue.sumOf { it.durationMs }
+    val totalMs: Long get() = queue.sumOf { it.track?.durationMs ?: 0L }
     val remainingMs: Long
-        get() = queue.drop(index.coerceAtLeast(0)).sumOf { it.durationMs } - positionMs.coerceAtMost(current?.durationMs ?: 0)
+        get() = queue.drop(index.coerceAtLeast(0)).sumOf { it.track?.durationMs ?: 0L } -
+            positionMs.coerceAtMost(current?.durationMs ?: 0)
+}
+
+/**
+ * Estado da UI do player a partir do estado do player e da biblioteca. PURO (testável em JVM).
+ * A fila NÃO é filtrada: ids ausentes da biblioteca viram [QueueEntry] com track null, então
+ * [PlayerUi.index] continua apontando para o mesmo item (antes: mapNotNull desalinhava, A1).
+ */
+fun buildPlayerUi(p: PlayerState, track: (Long) -> Track?): PlayerUi {
+    val queue = p.queue.map { QueueEntry(it, track(it)) }
+    val current = queue.getOrNull(p.index)?.track
+    return PlayerUi(
+        current = current,
+        queue = queue,
+        index = if (p.index in queue.indices) p.index else -1,
+        nextIndex = if (p.nextIndex in queue.indices) p.nextIndex else -1,
+        isPlaying = p.isPlaying,
+        positionMs = p.positionMs,
+        durationMs = if (p.durationMs > 0) p.durationMs else (current?.durationMs ?: 0),
+        shuffle = p.shuffle,
+        repeat = p.repeat,
+        sourceLabel = p.sourceLabel,
+        error = p.error,
+    )
 }
 
 data class TechInfo(val format: String = "---", val bitrate: String = "---", val sampleRate: String = "---", val extra: String = "")
@@ -82,19 +115,7 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
     private val player = app.player
 
     val ui: StateFlow<PlayerUi> = combine(player.state, app.library.state) { p: PlayerState, lib: LibraryState ->
-        val tracks = p.queue.mapNotNull { lib.track(it) }
-        PlayerUi(
-            current = p.currentId?.let { lib.track(it) },
-            queue = tracks,
-            index = p.index,
-            isPlaying = p.isPlaying,
-            positionMs = p.positionMs,
-            durationMs = if (p.durationMs > 0) p.durationMs else (p.currentId?.let { lib.track(it)?.durationMs } ?: 0),
-            shuffle = p.shuffle,
-            repeat = p.repeat,
-            sourceLabel = p.sourceLabel,
-            error = p.error,
-        )
+        buildPlayerUi(p) { lib.track(it) }
     }.state(this, PlayerUi())
 
     private val currentTrack = ui.map { it.current }.distinctUntilChanged { a, b -> a?.id == b?.id }

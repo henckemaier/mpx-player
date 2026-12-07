@@ -110,7 +110,8 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
         if (ui.queue.isEmpty()) item {
             Txt("> NENHUM ARQUIVO NA FILA. ESCOLHA UM ÁLBUM EM LIB.", Modifier.padding(10.dp), size = 12.sp, color = c.dim, maxLines = 3)
         }
-        itemsIndexed(ui.queue) { i, tr ->
+        itemsIndexed(ui.queue) { i, entry ->
+            val tr = entry.track
             val cur = i == ui.index
             val fg = when {
                 cur -> c.onAccent
@@ -132,8 +133,8 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
                     i < ui.index -> "✓ "
                     else -> ""
                 }
-                Txt(mark + tr.displayName.uppercase(), Modifier.weight(1f), size = 12.sp, color = fg)
-                Txt(formatTime(tr.durationMs), Modifier.width(52.dp), size = 12.sp, color = fg, align = TextAlign.End)
+                Txt(mark + (tr?.displayName?.uppercase() ?: "<ARQUIVO AUSENTE>"), Modifier.weight(1f), size = 12.sp, color = fg)
+                Txt(if (tr == null) "--:--" else formatTime(tr.durationMs), Modifier.width(52.dp), size = 12.sp, color = fg, align = TextAlign.End)
             }
             DashedDivider()
         }

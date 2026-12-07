@@ -30,9 +30,11 @@ enum class RepeatMode { OFF, ALL, ONE }
 
 data class PlayerState(
     val connected: Boolean = false,
-    /** IDs MediaStore da fila, na ordem de reprodução exibida. */
+    /** IDs MediaStore da fila, na ordem da TIMELINE (com shuffle ligado não é a ordem de reprodução). */
     val queue: List<Long> = emptyList(),
     val index: Int = -1,
+    /** Próximo índice segundo o player (shuffle/repeat ALL inclusos); -1 = fim da fila. */
+    val nextIndex: Int = -1,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -106,6 +108,7 @@ class PlayerController(
                 connected = true,
                 queue = ids,
                 index = if (ids.isEmpty()) -1 else c.currentMediaItemIndex,
+                nextIndex = if (ids.isEmpty()) -1 else c.nextMediaItemIndex,
                 isPlaying = c.isPlaying,
                 error = if (c.isPlaying) reducePlayerError(it.error, PlayerErrorEvent.STARTED_PLAYING) else it.error,
                 positionMs = c.currentPosition.coerceAtLeast(0),
