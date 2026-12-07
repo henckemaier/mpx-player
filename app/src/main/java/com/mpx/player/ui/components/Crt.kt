@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -152,7 +153,7 @@ fun MpxNav(selected: Tab, onSelect: (Tab) -> Unit) {
                     .weight(1f)
                     .fillMaxHeight()
                     .background(if (on) c.accent else Color.Transparent)
-                    .tap { onSelect(tab) },
+                    .selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab, onClick = { onSelect(tab) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Txt(tab.label, size = 20.sp, display = true, color = if (on) c.onAccent else c.accent)
@@ -174,7 +175,7 @@ fun MpxNavRail(selected: Tab, onSelect: (Tab) -> Unit) {
                     .fillMaxWidth()
                     .weight(1f)
                     .background(if (on) c.accent else Color.Transparent)
-                    .tap { onSelect(tab) },
+                    .selectable(selected = on, interactionSource = null, indication = null, role = Role.Tab, onClick = { onSelect(tab) }),
                 contentAlignment = Alignment.Center,
             ) {
                 Txt(tab.label, size = 16.sp, display = true, color = if (on) c.onAccent else c.accent, align = TextAlign.Center)
@@ -268,19 +269,25 @@ fun TextButton(
 @Composable
 fun IconButton(
     icon: ImageVector,
+    contentDescription: String,
     modifier: Modifier = Modifier,
     filled: Boolean = false,
     border: Color? = null,
     tint: Color? = null,
     iconSize: Dp = 24.dp,
+    /** Microrrótulo sob o ícone (ex.: "SHUF"); visual apenas, o leitor de tela usa [contentDescription]. */
+    label: String? = null,
     onClick: () -> Unit,
 ) = MpxButton(modifier, filled, border, tint, onClick) { fg ->
-    androidx.compose.foundation.Image(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier.size(iconSize),
-        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(fg),
-    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Image(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(iconSize),
+            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(fg),
+        )
+        if (label != null) Txt(label, size = 9.sp, color = fg, lineHeight = 10.sp, align = TextAlign.Center)
+    }
 }
 
 /**

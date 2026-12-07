@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -195,14 +196,19 @@ private fun NpTransport(ui: PlayerUi, actions: NowPlayingActions, favorite: Bool
     Row(Modifier.fillMaxWidth().height(50.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val m = Modifier.weight(1f).fillMaxHeight()
         IconButton(
-            MpxIcons.Shuffle, m, border = if (ui.shuffle) c.accent else c.line,
+            MpxIcons.Shuffle, "Embaralhar: " + if (ui.shuffle) "ligado" else "desligado", m,
+            border = if (ui.shuffle) c.accent else c.line,
             tint = if (ui.shuffle) c.accent else c.dim, iconSize = 22.dp, onClick = actions.shuffle,
         )
-        IconButton(MpxIcons.Prev, m, border = c.accent, onClick = actions.previous)
-        IconButton(if (ui.isPlaying) MpxIcons.Pause else MpxIcons.Play, m, filled = true, onClick = actions.toggle)
-        IconButton(MpxIcons.Next, m, border = c.accent, onClick = actions.next)
+        IconButton(MpxIcons.Prev, "Anterior", m, border = c.accent, onClick = actions.previous)
         IconButton(
-            if (ui.repeat == RepeatMode.ONE) MpxIcons.RepeatOne else MpxIcons.Repeat, m,
+            if (ui.isPlaying) MpxIcons.Pause else MpxIcons.Play, if (ui.isPlaying) "Pausar" else "Tocar", m,
+            filled = true, onClick = actions.toggle,
+        )
+        IconButton(MpxIcons.Next, "Próxima", m, border = c.accent, onClick = actions.next)
+        IconButton(
+            if (ui.repeat == RepeatMode.ONE) MpxIcons.RepeatOne else MpxIcons.Repeat,
+            "Repetir: " + when (ui.repeat) { RepeatMode.OFF -> "desligado"; RepeatMode.ALL -> "todas"; RepeatMode.ONE -> "uma faixa" }, m,
             border = if (ui.repeat != RepeatMode.OFF) c.accent else c.line,
             tint = if (ui.repeat != RepeatMode.OFF) c.accent else c.dim, iconSize = 22.dp, onClick = actions.repeat,
         )
@@ -219,11 +225,17 @@ private fun BookmarkButton(favorite: Boolean, modifier: Modifier, onTap: () -> U
         modifier
             .background(if (favorite) c.accent else c.bg)
             .frame(if (favorite) c.accent else c.line)
-            .combinedClickable(onClick = onTap, onLongClick = onLong),
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = if (favorite) "Remover dos favoritos" else "Favoritar",
+                onClick = onTap,
+                onLongClickLabel = "Escolher playlist",
+                onLongClick = onLong,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            if (favorite) MpxIcons.BookmarkOn else MpxIcons.Bookmark, null,
+            if (favorite) MpxIcons.BookmarkOn else MpxIcons.Bookmark, if (favorite) "Remover dos favoritos" else "Favoritar",
             Modifier.size(22.dp),
             colorFilter = ColorFilter.tint(if (favorite) c.onAccent else c.accent),
         )
@@ -259,7 +271,7 @@ private fun VolumeRow(volume: VolumeState, onSet: (Float) -> Unit, onMute: () ->
     val lit = if (volume.muted || volume.max == 0) 0 else (volume.level * 20f / volume.max).roundToInt()
     Row(Modifier.fillMaxWidth().height(44.dp).frame(), verticalAlignment = Alignment.CenterVertically) {
         IconButton(
-            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume,
+            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume, if (volume.muted) "Ativar som" else "Silenciar",
             Modifier.width(44.dp).fillMaxHeight(), border = c.bg, iconSize = 22.dp, onClick = onMute,
         )
         Box(Modifier.width(1.dp).fillMaxHeight().background(c.line))
@@ -407,7 +419,7 @@ private fun VerticalVolume(volume: VolumeState, onSet: (Float) -> Unit, onMute: 
             }
         }
         IconButton(
-            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume,
+            if (volume.muted) MpxIcons.Muted else MpxIcons.Volume, if (volume.muted) "Ativar som" else "Silenciar",
             Modifier.fillMaxWidth().height(40.dp), border = c.bg, iconSize = 20.dp, onClick = onMute,
         )
     }
