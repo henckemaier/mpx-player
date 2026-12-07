@@ -39,8 +39,9 @@ class Delta2Test {
     }
 
     @Test fun `B3 o resto (sem first e last) continua sem vies (chi2)`() {
+        val rnd = Random(20261207)  // semente fixa: chi2 nao flaky no CI
         val trials = 60_000; val counts = HashMap<List<Int>, Int>()
-        repeat(trials) { counts.merge(shuffledWithFirst(5, 0, Random.Default, last = 4).toList(), 1, Int::plus) }
+        repeat(trials) { counts.merge(shuffledWithFirst(5, 0, rnd, last = 4).toList(), 1, Int::plus) }
         assertEquals(6, counts.size)                       // 3! ordens do meio
         val e = trials / 6.0
         val chi = counts.values.sumOf { (it - e) * (it - e) / e }

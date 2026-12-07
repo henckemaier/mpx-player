@@ -108,8 +108,9 @@ class LapPropertyTest {
     }
 
     @Test fun `sem viés - a 2a da nova volta e uniforme entre as elegiveis (n 5, chi2)`() {
+        val rnd = Random(20261207)  // semente fixa: chi2 nao flaky no CI
         val trials = 60_000; val c = IntArray(5)
-        repeat(trials) { c[lapOrder(5, 0, 4, Random.Default)[1]]++ }
+        repeat(trials) { c[lapOrder(5, 0, 4, rnd)[1]]++ }
         assertEquals(0, c[0]); assertEquals(0, c[4])                 // nem a atual nem a anterior
         val e = trials / 3.0
         val chi = (1..3).sumOf { (c[it] - e) * (c[it] - e) / e }
