@@ -24,17 +24,6 @@
     </issue>
 
     <issue
-        id="ProduceStateDoesNotAssignValue"
-        message="produceState calls should assign `value` inside the producer lambda"
-        errorLine1="    val initialLyrics by produceState(&quot;&quot;, track.key) {"
-        errorLine2="                         ~~~~~~~~~~~~">
-        <location
-            file="src/main/java/com/mpx/player/ui/screens/LibraryDialogs.kt"
-            line="158"
-            column="26"/>
-    </issue>
-
-    <issue
         id="DiscouragedApi"
         message="Should not restrict activity to fixed orientation. This may not be suitable for different form factors, causing the app to be letterboxed."
         errorLine1="            android:screenOrientation=&quot;fullUser&quot;"

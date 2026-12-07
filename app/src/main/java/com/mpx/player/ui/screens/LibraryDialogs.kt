@@ -19,9 +19,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -141,7 +141,7 @@ private fun MenuItem(label: String, danger: Boolean = false, onClick: () -> Unit
     val c = Mpx.colors
     Txt(
         "  $label",
-        Modifier.fillMaxWidth().height(40.dp).tap(onClick = onClick).padding(vertical = 11.dp),
+        Modifier.fillMaxWidth().height(48.dp).tap(onClick = onClick).padding(vertical = 15.dp),
         size = 13.sp,
         color = if (danger) c.bright else c.accent,
     )
@@ -155,8 +155,9 @@ private fun TrackEditorDialog(track: Track, vm: LibraryViewModel, onDismiss: () 
     var pickedCover by remember { mutableStateOf<Uri?>(null) }
     var clearedCover by remember { mutableStateOf(false) }
 
-    val initialLyrics by produceState("", track.key) {
-        value = withContext(Dispatchers.IO) {
+    var initialLyrics by remember { mutableStateOf("") }
+    LaunchedEffect(track.key) {
+        initialLyrics = withContext(Dispatchers.IO) {
             val f = File(ctx.filesDir, "lyrics/" + track.displayName.substringBeforeLast('.').lowercase() + ".lrc")
             if (f.isFile) runCatching { f.readText() }.getOrDefault("") else ""
         }
@@ -173,9 +174,9 @@ private fun TrackEditorDialog(track: Track, vm: LibraryViewModel, onDismiss: () 
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt("FOTO", Modifier.width(60.dp), size = 11.sp, color = c.dim)
             TextButton(
-                if (pickedCover != null) "SELECIONADA" else "ESCOLHER", Modifier.weight(1f).height(36.dp), size = 11.sp,
+                if (pickedCover != null) "SELECIONADA" else "ESCOLHER", Modifier.weight(1f).height(48.dp), size = 11.sp,
             ) { pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-            TextButton("REMOVER", Modifier.height(36.dp), size = 11.sp) { pickedCover = null; clearedCover = true }
+            TextButton("REMOVER", Modifier.height(48.dp), size = 11.sp) { pickedCover = null; clearedCover = true }
         }
         Txt("LETRA (.LRC)", size = 11.sp, color = c.dim)
         Box(Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 180.dp).frame(c.line).padding(8.dp)) {
@@ -225,14 +226,14 @@ private fun PlaylistEditorDialog(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Txt("FOTO", Modifier.width(60.dp), size = 11.sp, color = c.dim)
             TextButton(
-                if (picked != null) "SELECIONADA" else "ESCOLHER", Modifier.weight(1f).height(36.dp), size = 11.sp,
+                if (picked != null) "SELECIONADA" else "ESCOLHER", Modifier.weight(1f).height(48.dp), size = 11.sp,
             ) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         }
         if (onDelete != null) {
             var confirm by remember { mutableStateOf(false) }
             TextButton(
                 if (confirm) "CONFIRMAR EXCLUSÃO?" else "EXCLUIR PLAYLIST",
-                Modifier.fillMaxWidth().height(36.dp), size = 11.sp, border = c.accent,
+                Modifier.fillMaxWidth().height(48.dp), size = 11.sp, border = c.accent,
             ) { if (confirm) onDelete() else confirm = true }
         }
         DialogButtons(onDismiss, enabled = locked || name.isNotBlank()) { onSave(name, picked) }
@@ -260,10 +261,10 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit) {
 @Composable
 private fun DialogButtons(onDismiss: () -> Unit, enabled: Boolean = true, onSave: () -> Unit) {
     val c = Mpx.colors
-    Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton("CANCELAR", Modifier.weight(1f).height(44.dp), onClick = onDismiss)
+    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton("CANCELAR", Modifier.weight(1f).height(48.dp), onClick = onDismiss)
         TextButton(
-            "SALVAR", Modifier.weight(1f).height(44.dp), filled = enabled,
+            "SALVAR", Modifier.weight(1f).height(48.dp), filled = enabled,
             border = if (enabled) c.accent else c.line,
         ) { if (enabled) onSave() }
     }

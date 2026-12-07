@@ -319,12 +319,12 @@ private fun PlaylistPickerDialog(playlists: List<Playlist>, onPick: (String) -> 
                 playlists.forEach { p ->
                     Txt(
                         "  " + (if (p.locked) "♥ " else "") + p.name.uppercase(),
-                        Modifier.fillMaxWidth().height(40.dp).tap { onPick(p.id) }.padding(vertical = 11.dp),
+                        Modifier.fillMaxWidth().height(48.dp).tap { onPick(p.id) }.padding(vertical = 15.dp),
                         size = 13.sp,
                     )
                 }
             }
-            TextButton("CANCELAR", Modifier.fillMaxWidth().height(40.dp), onClick = onDismiss)
+            TextButton("CANCELAR", Modifier.fillMaxWidth().height(48.dp), onClick = onDismiss)
         }
     }
 }
@@ -543,7 +543,7 @@ private fun Console(
     val curIdx = lyrics.indexOfLast { it.timeMs <= ui.positionMs }
     Column(modifier.fillMaxWidth().background(c.bg).frame()) {
         topBar?.invoke()
-        Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             ConsoleTab(">_ CMD.LOG", !lyricMode) { lyricMode = false }
             ConsoleTab("♪ LYRICS.LRC", lyricMode) { lyricMode = true }
             Box(Modifier.weight(1f))
