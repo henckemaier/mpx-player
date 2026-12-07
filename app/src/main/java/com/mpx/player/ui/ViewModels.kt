@@ -298,9 +298,11 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     private val _deleteRequests = MutableSharedFlow<IntentSender>(extraBufferCapacity = 1)
     val deleteRequests: SharedFlow<IntentSender> = _deleteRequests.asSharedFlow()
     private var pendingDeleteKey: String? = null
+    private var pendingDeleteId: Long? = null
 
     fun requestDeleteTrack(track: Track) {
         pendingDeleteKey = track.key
+        pendingDeleteId = track.id
         viewModelScope.launch(Dispatchers.IO) {
             val resolver = app.context.contentResolver
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -323,11 +325,14 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     fun onDeleteConfirmed() {
         val key = pendingDeleteKey ?: return
         pendingDeleteKey = null
+        // A1/A2: a faixa apagada sai também da fila do player (antes ficava e desalinhava/travava).
+        pendingDeleteId?.let { id -> viewModelScope.launch(Dispatchers.Main) { app.player.removeIds(setOf(id)) } }
+        pendingDeleteId = null
         app.playlists.purgeKey(key)
         app.library.rescan()
     }
 
-    fun cancelDelete() { pendingDeleteKey = null }
+    fun cancelDelete() { pendingDeleteKey = null; pendingDeleteId = null }
 }
 
 // ============================================================ EQ
