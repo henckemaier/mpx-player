@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 
 data class ImportedPlaylist(val name: String, val tracks: List<Track>, val missing: Int)
 
-/** Lê playlists .m3u/.m3u8/.pls e casa cada entrada com uma faixa da biblioteca pelo nome do arquivo. */
+/** Lê playlists .m3u/.m3u8/.pls e casa cada entrada com uma faixa da biblioteca pelo caminho (ver [PlaylistMatcher]); nome isolado só se único. */
 class PlaylistImporter(private val context: Context) {
 
     suspend fun import(uri: Uri, library: List<Track>): ImportedPlaylist = withContext(Dispatchers.IO) {
@@ -25,10 +25,10 @@ class PlaylistImporter(private val context: Context) {
                     else -> line
                 }
             }
-            .map { Uri.decode(it).replace('\\', '/').substringAfterLast('/').lowercase() }
+            .map { Uri.decode(it) }
             .toList()
-        val byName = library.associateBy { it.displayName.lowercase() }
-        val tracks = entries.mapNotNull { byName[it] }
+        val idx = PlaylistMatcher.match(entries, library.map { it.relativePath + it.displayName })
+        val tracks = idx.mapNotNull { i -> i?.let { library[it] } }
         ImportedPlaylist("/" + name.lowercase(), tracks, entries.size - tracks.size)
     }
 
