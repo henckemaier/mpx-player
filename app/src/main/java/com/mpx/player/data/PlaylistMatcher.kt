@@ -12,7 +12,8 @@ object PlaylistMatcher {
 
     /** Segmentos normalizados (minúsculos), sem vazios, "." e "..", e sem "C:" / "file:". */
     fun segments(path: String): List<String> =
-        path.replace('\\', '/').split('/')
+        // NFC: m3u gerado no macOS vem em NFD (e + acento combinante) e não casava com o MediaStore (B7b).
+        java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).replace('\\', '/').split('/')
             .map { it.trim().lowercase() }
             .filter { it.isNotEmpty() && it != "." && it != ".." && !it.endsWith(":") }
 

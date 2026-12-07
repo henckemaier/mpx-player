@@ -12,10 +12,12 @@ import kotlin.random.Random
  * posição aleatória e, com repeat OFF, as que ficaram "antes" dela nunca tocam (A5), e desligar/
  * religar ou cada volta do REPEAT ALL repetem a mesma ordem (A6).
  */
-fun shuffledWithFirst(n: Int, first: Int, random: Random = Random.Default): IntArray {
+fun shuffledWithFirst(n: Int, first: Int, random: Random = Random.Default, last: Int = -1): IntArray {
     if (n <= 0) return IntArray(0)
     val f = first.coerceIn(0, n - 1)
-    val rest = (0 until n).filter { it != f }.shuffled(random)
+    val rest = (0 until n).filter { it != f }.shuffled(random).toMutableList()
+    // B3: [last] (a que acabou de tocar na volta do REPEAT ALL) vai p/ o fim, não logo em seguida.
+    if (last != f && rest.remove(last)) rest.add(last)
     return IntArray(n) { if (it == 0) f else rest[it - 1] }
 }
 

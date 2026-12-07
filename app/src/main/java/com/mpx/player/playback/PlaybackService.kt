@@ -44,8 +44,10 @@ class PlaybackService : MediaSessionService() {
     /** Índice antes da última transição (p/ detectar a volta do REPEAT ALL com shuffle). */
     private var lastIndex = -1
     private var consecutiveSkips = 0
-    /** Só grava shuffle/repeat depois de restaurar o valor salvo (senão o default sobrescreveria). */
-    private var modesRestored = false
+    /** true enquanto aplica o modo salvo (essas mudanças não são "do usuário" nem são regravadas). */
+    private var restoringModes = false
+    /** O usuário mudou shuffle/repeat antes de a leitura do DataStore terminar: o salvo não se aplica (B1). */
+    private var userChangedModes = false
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -75,11 +77,18 @@ class PlaybackService : MediaSessionService() {
         // pelo onCreate com player novo, então aplicar o valor salvo aqui não sobrescreve sessão viva.
         scope.launch {
             val saved = runCatching { settings.settings.first() }.getOrNull()
-            if (saved != null) {
-                player.repeatMode = saved.repeatMode
-                player.shuffleModeEnabled = saved.shuffle
+            // Guarda B1: só aplica se o usuário ainda não mexeu nos modos. NÃO exige fila vazia: se o
+            // 1o play() chegou antes da leitura, ainda queremos o shuffle salvo (decisão 1); ligar
+            // aqui já põe a faixa atual primeiro (onShuffleModeEnabledChanged).
+            if (saved != null && !userChangedModes) {
+                restoringModes = true
+                try {
+                    player.repeatMode = saved.repeatMode
+                    player.shuffleModeEnabled = saved.shuffle
+                } finally {
+                    restoringModes = false
+                }
             }
-            modesRestored = true
         }
 
         player.addListener(object : Player.Listener {
@@ -101,7 +110,7 @@ class PlaybackService : MediaSessionService() {
                 ) {
                     val tl = player.currentTimeline
                     if (!tl.isEmpty && isShuffleLap(prev, lastIndex, tl.getLastWindowIndex(true), tl.getFirstWindowIndex(true))) {
-                        reshuffleCurrentFirst(player)
+                        reshuffleCurrentFirst(player, last = prev)
                     }
                 }
             }
@@ -118,11 +127,17 @@ class PlaybackService : MediaSessionService() {
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 // Ligar o shuffle (app, notificação ou Bluetooth): ordem NOVA a partir da atual (A5/A6).
                 if (shuffleModeEnabled) reshuffleCurrentFirst(player)
-                if (modesRestored) scope.launch { runCatching { settings.setShuffle(shuffleModeEnabled) } }
+                if (!restoringModes) {
+                    userChangedModes = true
+                    scope.launch { runCatching { settings.setShuffle(shuffleModeEnabled) } }
+                }
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
-                if (modesRestored) scope.launch { runCatching { settings.setRepeatMode(repeatMode) } }
+                if (!restoringModes) {
+                    userChangedModes = true
+                    scope.launch { runCatching { settings.setRepeatMode(repeatMode) } }
+                }
             }
 
             // A2: faixa apagada/ilegível não trava mais a fila; pula até MAX_CONSECUTIVE_SKIPS seguidas.
@@ -182,10 +197,10 @@ class PlaybackService : MediaSessionService() {
      * listener e o scope são Main = looper do ExoPlayer). Fila vazia ou de 1 item: nada a fazer.
      */
     @OptIn(UnstableApi::class)
-    private fun reshuffleCurrentFirst(player: ExoPlayer) {
+    private fun reshuffleCurrentFirst(player: ExoPlayer, last: Int = -1) {
         val n = player.mediaItemCount
         if (n < 2) return
-        val order = shuffledWithFirst(n, player.currentMediaItemIndex, Random.Default)
+        val order = shuffledWithFirst(n, player.currentMediaItemIndex, Random.Default, last)
         if (order.size != player.mediaItemCount) return
         player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, Random.nextLong()))
     }

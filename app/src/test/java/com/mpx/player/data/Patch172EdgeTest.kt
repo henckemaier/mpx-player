@@ -199,10 +199,10 @@ class Patch172EdgeTest {
         assertEquals(listOf<Int?>(3), PlaylistMatcher.match(listOf("Outra/Unica.flac"), lib))
     }
 
-    @Test fun `E12 GAP caracterizado - acento decomposto (NFD de m3u gerado no macOS) nao casa com NFC`() {
+    @Test fun `E12 B7b - acento decomposto (NFD de m3u gerado no macOS) casa com NFC`() {
         val nfd = "Caf\u0065\u0301.mp3"      // e + acento combinante
         val nfc = "Caf\u00e9.mp3"           // e acentuado
-        assertEquals(listOf<Int?>(null), PlaylistMatcher.match(listOf(nfd), listOf("Music/$nfc")))
+        assertEquals(listOf<Int?>(0), PlaylistMatcher.match(listOf(nfd), listOf("Music/$nfc")))
         assertEquals(listOf<Int?>(0), PlaylistMatcher.match(listOf(nfc), listOf("Music/$nfc")))
     }
 

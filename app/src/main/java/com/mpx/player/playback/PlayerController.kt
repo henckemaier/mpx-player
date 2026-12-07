@@ -65,6 +65,8 @@ class PlayerController(
     private var ticker: Job? = null
     /** A13: último comando dado antes de o MediaController conectar; roda assim que conectar. */
     private val pending = PendingCommand<MediaController>()
+    /** Espelho do contador de pulos do PlaybackService (mesma regra, mesmos eventos) p/ o aviso (B2). */
+    private var skipCount = 0
     private val audio = context.getSystemService(AudioManager::class.java)
 
     private val _state = MutableStateFlow(PlayerState())
@@ -87,7 +89,8 @@ class PlayerController(
             _state.update { it.copy(error = reducePlayerError(it.error, PlayerErrorEvent.ERROR, msg)) }
             // A2: o PlaybackService pula a faixa (até MAX_CONSECUTIVE_SKIPS); deixa rastro no CMD.LOG,
             // porque o erro em si some quando a próxima começa a tocar.
-            if (shouldSkipOnError(error.errorCode) && controller?.hasNextMediaItem() == true) {
+            if (nextSkipAllowed(skipCount, error.errorCode, controller?.hasNextMediaItem() == true)) {
+                skipCount++
                 _notices.tryEmit("> $msg · PULANDO FAIXA")
             }
             // errorCodeName (ex.: ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) não é minificado pelo R8,
@@ -107,7 +110,12 @@ class PlayerController(
         connecting = scope.launch {
             val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
             val c = runCatching { MediaController.Builder(context, token).buildAsync().await() }.getOrNull()
-                ?: return@launch
+            if (c == null) {
+                // B5: sem isso o comando pendente sumia em silêncio. Ele continua guardado e o
+                // próximo toque tenta conectar de novo (connecting terminou).
+                if (pending.isPending) _notices.tryEmit("> PLAYER INDISPONÍVEL · TOQUE DE NOVO")
+                return@launch
+            }
             controller = c
             c.addListener(listener)
             refresh()
@@ -147,6 +155,7 @@ class PlayerController(
                 },
             )
         }
+        if (c.isPlaying) skipCount = 0
         if (c.isPlaying) startTicker() else ticker?.cancel()
     }
 
