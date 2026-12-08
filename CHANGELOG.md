@@ -5,6 +5,61 @@ versionamento conforme [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-07
+
+### Corrigido
+- **Fila desalinhada** quando uma faixa some da biblioteca: o destaque, o contador **TRK n/m** e o
+  toque na linha passavam a errar. Excluir uma faixa pela biblioteca agora a tira da fila.
+- **Faixa indisponível ou apagada** não interrompe mais a reprodução: o app pula para a próxima.
+  Se forem 5 faixas seguidas com erro, ele para.
+- **Shuffle** não desliga mais ao tocar outro álbum, playlist ou faixa. Shuffle e repeat são
+  lembrados ao reabrir o app.
+- **Shuffle ligado** agora toca **todas** as faixas, com a escolhida primeiro. A ordem muda a cada
+  vez que você liga o shuffle e a cada volta do **REPEAT ALL**.
+- **PLAY depois do fim da fila** com shuffle ligado volta a tocar normalmente.
+- **Crossfade com REPEAT ONE** não abafa mais o fim da faixa nem gera estalo. Ao desligar o
+  crossfade, o volume volta ao normal.
+- Um toque feito **antes de o player conectar** não se perde mais.
+- Uma **falha ao escanear a biblioteca** não trava mais a abertura do app nem apaga o histórico de
+  downloads.
+- **Letras (.lrc) e importação de .m3u** casavam só pelo nome, então `Track 01.mp3` de álbuns
+  diferentes se misturavam. Agora o casamento usa o caminho, ou nome e tags.
+- **.m3u com acentos** (de macOS) é lido corretamente.
+- **CHECK UPDATE** compara versões direito: aceita o prefixo `v`, trata pré-releases e entende que
+  `1.10` é maior que `1.9`.
+- **Backup** não restaura mais o arquivo de histórico do yt-dlp nem a árvore de letras.
+- O **histórico de downloads do yt-dlp** só é gravado depois que o arquivo é publicado.
+- Se a **permissão de áudio** for negada de vez, o app leva você às Configurações.
+- Aviso de lint no `LibraryDialogs.kt` corrigido.
+
+### Alterado
+- **NOW PLAYING**: botões **SHUF / ALL / 1** com estado legível. Há uma linha **PRÓXIMA** e o
+  **CMD.LOG** registra as trocas de modo.
+- **QUEUE**: cabeçalho compacto **AGORA / FILA / ORIGEM** no retrato. Separador **── A SEGUIR ──**
+  e marca da próxima faixa (só com shuffle desligado). Faixas que sumiram aparecem como
+  **<ARQUIVO AUSENTE>**. Limpar a fila pede confirmação (**CONFIRMAR?**, por 3 segundos). Ao chegar
+  no fim da fila, o NEXT avisa **> FIM DA FILA**. Fila vazia mostra **[ > IR PARA BIBLIOTECA ]**.
+- **LIB**: busca sem resultado mostra mensagem e **LIMPAR BUSCA**. Erro de scan mostra
+  **ESCANEAR DE NOVO**. O rótulo da origem está correto.
+- **Acessibilidade**: alvos de toque de 48 dp, descrições para leitores de tela, e o BACK fecha a
+  playlist aberta.
+
+### Conhecido
+Limitações desta versão. As correções estão previstas para a 1.8.
+  - A QUEUE com shuffle ligado ainda mostra a **ordem física** (marcas de visto e RESTANTE).
+  - Ligar o shuffle no meio da fila, e o PREV, ainda seguem o histórico do Media3.
+  - A fila **não é restaurada** se o sistema encerrar o app.
+  - Não há "tocar a seguir", remover ou arrastar na fila.
+  - Com REPEAT ONE, a QUEUE ainda marca a "próxima".
+  - Com REPEAT ALL, o PREV logo ao entrar na última faixa pode ir para uma faixa aleatória.
+  - NEXT na última faixa em REPEAT ONE não faz nada.
+  - O botão ON/OFF do EQ tem 30 dp, e as barras de seek e volume não têm semântica de slider.
+  - A QUEUE em paisagem mantém o cabeçalho antigo.
+  - Apagar só algumas faixas baixadas não libera o re-download.
+  - O histórico do yt-dlp é descartado se um arquivo falha na publicação.
+  - Playlist com nome repetido e pasta contraditória pode casar a errada.
+  - Versão com sufixo como `-hotfix` conta como versão menor.
+
 ## [1.7.1] - 2026-11-28
 
 ### Removido
