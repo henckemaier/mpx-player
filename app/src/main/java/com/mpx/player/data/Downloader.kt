@@ -92,6 +92,18 @@ class Downloader(
             workDir.deleteRecursively()
             workDir.mkdirs()
 
+            // Histórico do yt-dlp (E9): o yt-dlp grava no arquivo DA EXECUÇÃO (cópia do persistente);
+            // só mesclamos no persistente depois de publicar tudo. Falha/cancelamento = nada é
+            // "lembrado" e a faixa pode ser baixada de novo. Histórico obsoleto (nenhuma faixa
+            // baixada na biblioteca) é zerado.
+            val archive = File(context.filesDir, "ytdlp_archive.txt")
+            val runArchive = File(context.filesDir, "ytdlp_archive.run.txt")
+            val persisted = runCatching { archive.takeIf { it.isFile }?.readText().orEmpty() }.getOrDefault("")
+            val lib = library.state.value
+            val inMpx = lib.tracks.count { it.relativePath.startsWith("Music/MPX", ignoreCase = true) }
+            val seed = if (ArchiveLogic.shouldReset(ArchiveLogic.entries(persisted), inMpx, lib.scanned && !lib.scanFailed)) "" else persisted
+            runCatching { runArchive.writeText(seed) }
+
             val processId = "mpx_dl_${System.currentTimeMillis()}"
             currentProcessId = processId
 
@@ -110,7 +122,7 @@ class Downloader(
                 addOption("--restrict-filenames")
                 addOption("-i")
                 // Registra o que já foi baixado (por ID do vídeo) p/ não rebaixar na próxima vez.
-                addOption("--download-archive", File(context.filesDir, "ytdlp_archive.txt").absolutePath)
+                addOption("--download-archive", runArchive.absolutePath)
                 addOption("-o", File(workDir, "%(playlist_index)s-%(title).150B.%(ext)s").absolutePath)
             }
 
@@ -177,6 +189,14 @@ class Downloader(
                 if (meta.title.isNotEmpty() && fetchAndStoreLyrics(file, meta)) withLyrics++
                 if (publishToMediaStore(file)) saved++
             }
+            // Só "lembra" os IDs se TODOS os arquivos foram publicados (ou já existiam).
+            if (saved + skipped == files.size) {
+                runCatching {
+                    val run = runArchive.takeIf { it.isFile }?.readText().orEmpty()
+                    archive.writeText(ArchiveLogic.merge(seed, run))
+                }
+            }
+            runCatching { runArchive.delete() }
             val existed = skipped + archivedSkips
 
             workDir.deleteRecursively()

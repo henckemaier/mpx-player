@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import com.mpx.player.model.Album
 import com.mpx.player.model.Artist
 import com.mpx.player.model.Track
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +26,8 @@ data class LibraryState(
     val scanning: Boolean = false,
     val scanned: Boolean = false,
     val newSinceLastScan: Int = 0,
+    /** O último scan falhou (lista anterior mantida). O boot segue mesmo assim (M1 do Sonar). */
+    val scanFailed: Boolean = false,
 ) {
     private val byId: Map<Long, Track> by lazy { tracks.associateBy { it.id } }
     fun track(id: Long): Track? = byId[id]
@@ -37,11 +40,14 @@ data class LibraryState(
 class LibraryRepository(
     private val context: Context,
     private val overrides: OverrideRepository,
+    /** Chamado quando o scan falha (exceção não-cancelamento); o estado volta a "não escaneando". */
+    private val onScanError: (Throwable) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private var rawTracks: List<Track> = emptyList()
     private var scanned = false
+    private var scanFailed = false
     private var newCount = 0
     @Volatile private var scanningFlag = false
 
@@ -57,12 +63,29 @@ class LibraryRepository(
         if (scanningFlag) return
         scanningFlag = true
         _state.update { it.copy(scanning = true) }
-        val previous = rawTracks.map { it.id }.toSet()
-        rawTracks = withContext(Dispatchers.IO) { query() }
-        scanned = true
-        newCount = if (previous.isEmpty()) 0 else rawTracks.count { it.id !in previous }
-        scanningFlag = false
-        rebuild()
+        try {
+            val previous = rawTracks.map { it.id }.toSet()
+            val result = try {
+                Result.success(withContext(Dispatchers.IO) { query() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Falha do MediaStore (permissão revogada, cursor nulo...): registra e segue.
+                runCatching { onScanError(e) }
+                Result.failure(e)
+            }
+            val out = afterScan(rawTracks, result)
+            rawTracks = out.tracks
+            // Mesmo com erro o scan conta como "feito": o boot espera scanned no passo 3 e, sem
+            // isso, ficava em "INDEX [....]" para sempre (M1). Próximos scans continuam possíveis.
+            scanned = out.scanned
+            scanFailed = out.failed
+            newCount = if (out.failed || previous.isEmpty()) 0 else rawTracks.count { it.id !in previous }
+        } finally {
+            // Sempre solta a flag (inclusive em cancelamento), senão todo scan seguinte retorna cedo.
+            scanningFlag = false
+            rebuild()
+        }
     }
 
     /** Re-escaneia no escopo do repositório (sobrevive à troca de tela/aba). */
@@ -86,7 +109,7 @@ class LibraryRepository(
         val artists = tracks.groupBy { it.artist }.map { (name, list) ->
             Artist(name, list.sortedWith(compareBy({ it.album }, { it.trackNumber })))
         }.sortedBy { it.name.uppercase() }
-        _state.value = LibraryState(tracks, albums, artists, scanning = scanningFlag, scanned = scanned, newSinceLastScan = newCount)
+        _state.value = LibraryState(tracks, albums, artists, scanning = scanningFlag, scanned = scanned, newSinceLastScan = newCount, scanFailed = scanFailed)
     }
 
     private fun query(): List<Track> {
@@ -146,3 +169,16 @@ class LibraryRepository(
 
     private fun String?.orUnknown() = if (this.isNullOrBlank() || this == "<unknown>") "DESCONHECIDO" else this
 }
+
+/** Resultado de um scan aplicado ao estado: lista, "escaneado" e falha. PURO (M1). */
+data class ScanOutcome(val tracks: List<Track>, val scanned: Boolean, val failed: Boolean)
+
+/**
+ * Sucesso: lista nova. Falha: mantém a lista anterior, marca falha e AINDA ASSIM scanned=true,
+ * para o boot nunca ficar preso esperando o índice. PURO (M1).
+ */
+fun afterScan(previous: List<Track>, result: Result<List<Track>>): ScanOutcome =
+    result.fold(
+        onSuccess = { ScanOutcome(it, scanned = true, failed = false) },
+        onFailure = { ScanOutcome(previous, scanned = true, failed = true) },
+    )

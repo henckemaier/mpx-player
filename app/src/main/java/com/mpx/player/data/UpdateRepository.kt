@@ -109,20 +109,8 @@ class UpdateRepository(private val context: Context) {
         return ""
     }
 
-    /** Compara versões "1.4" / "v1.4.0" numericamente, campo a campo. */
-    private fun isNewer(latest: String, current: String): Boolean {
-        fun parts(v: String) = v.split('.', '-', ' ', '_').mapNotNull { seg ->
-            seg.takeWhile(Char::isDigit).toIntOrNull()
-        }
-        val a = parts(latest)
-        val b = parts(current)
-        for (i in 0 until maxOf(a.size, b.size)) {
-            val x = a.getOrElse(i) { 0 }
-            val y = b.getOrElse(i) { 0 }
-            if (x != y) return x > y
-        }
-        return false
-    }
+    /** Delegado à lógica pura [VersionCompare] ("v"/"V", pre-release, numérico por campo). */
+    private fun isNewer(latest: String, current: String): Boolean = VersionCompare.isNewer(latest, current)
 
     private fun httpGetJson(url: String): JSONObject? {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

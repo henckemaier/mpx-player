@@ -91,7 +91,7 @@ private fun EqHeader(eq: EqSettings, actions: EqActions) {
 @Composable
 private fun EqPresetRow(eq: EqSettings, actions: EqActions) {
     val c = Mpx.colors
-    Row(Modifier.fillMaxWidth().height(36.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         EqPresets.names.forEach { n ->
             TextButton(
                 n, Modifier.weight(1f).fillMaxHeight(), filled = eq.preset == n, size = 11.sp,

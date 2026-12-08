@@ -57,10 +57,19 @@ private fun <T> kotlinx.coroutines.flow.Flow<T>.state(vm: ViewModel, initial: T)
 
 // ============================================================ PLAYER (Now Playing + Fila)
 
+/**
+ * Item da fila ALINHADO com a fila real do player (A1): [track] é null quando o id não está mais
+ * na biblioteca (faixa excluída, arquivo movido, SD removido). A UI mostra `<ARQUIVO AUSENTE>`.
+ */
+data class QueueEntry(val id: Long, val track: Track?)
+
 data class PlayerUi(
     val current: Track? = null,
-    val queue: List<Track> = emptyList(),
+    /** Mesmo tamanho e mesma ordem da fila do player: [index] vale direto aqui (A1/A15). */
+    val queue: List<QueueEntry> = emptyList(),
     val index: Int = -1,
+    /** Próxima faixa REAL segundo o player (respeita repeat ALL); -1 = fim da fila. Com shuffle, ver [shuffle]. */
+    val nextIndex: Int = -1,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
@@ -69,9 +78,33 @@ data class PlayerUi(
     val sourceLabel: String = "",
     val error: String? = null,
 ) {
-    val totalMs: Long get() = queue.sumOf { it.durationMs }
+    val totalMs: Long get() = queue.sumOf { it.track?.durationMs ?: 0L }
     val remainingMs: Long
-        get() = queue.drop(index.coerceAtLeast(0)).sumOf { it.durationMs } - positionMs.coerceAtMost(current?.durationMs ?: 0)
+        get() = queue.drop(index.coerceAtLeast(0)).sumOf { it.track?.durationMs ?: 0L } -
+            positionMs.coerceAtMost(current?.durationMs ?: 0)
+}
+
+/**
+ * Estado da UI do player a partir do estado do player e da biblioteca. PURO (testável em JVM).
+ * A fila NÃO é filtrada: ids ausentes da biblioteca viram [QueueEntry] com track null, então
+ * [PlayerUi.index] continua apontando para o mesmo item (antes: mapNotNull desalinhava, A1).
+ */
+fun buildPlayerUi(p: PlayerState, track: (Long) -> Track?): PlayerUi {
+    val queue = p.queue.map { QueueEntry(it, track(it)) }
+    val current = queue.getOrNull(p.index)?.track
+    return PlayerUi(
+        current = current,
+        queue = queue,
+        index = if (p.index in queue.indices) p.index else -1,
+        nextIndex = if (p.nextIndex in queue.indices) p.nextIndex else -1,
+        isPlaying = p.isPlaying,
+        positionMs = p.positionMs,
+        durationMs = if (p.durationMs > 0) p.durationMs else (current?.durationMs ?: 0),
+        shuffle = p.shuffle,
+        repeat = p.repeat,
+        sourceLabel = p.sourceLabel,
+        error = p.error,
+    )
 }
 
 data class TechInfo(val format: String = "---", val bitrate: String = "---", val sampleRate: String = "---", val extra: String = "")
@@ -82,19 +115,7 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
     private val player = app.player
 
     val ui: StateFlow<PlayerUi> = combine(player.state, app.library.state) { p: PlayerState, lib: LibraryState ->
-        val tracks = p.queue.mapNotNull { lib.track(it) }
-        PlayerUi(
-            current = p.currentId?.let { lib.track(it) },
-            queue = tracks,
-            index = p.index,
-            isPlaying = p.isPlaying,
-            positionMs = p.positionMs,
-            durationMs = if (p.durationMs > 0) p.durationMs else (p.currentId?.let { lib.track(it)?.durationMs } ?: 0),
-            shuffle = p.shuffle,
-            repeat = p.repeat,
-            sourceLabel = p.sourceLabel,
-            error = p.error,
-        )
+        buildPlayerUi(p) { lib.track(it) }
     }.state(this, PlayerUi())
 
     private val currentTrack = ui.map { it.current }.distinctUntilChanged { a, b -> a?.id == b?.id }
@@ -112,6 +133,9 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
         .state(this, TechInfo())
 
     val volume: StateFlow<VolumeState> = player.volume
+
+    /** Linhas avulsas p/ o CMD.LOG vindas do player (ex.: "> FIM DA FILA"). */
+    val notices: kotlinx.coroutines.flow.SharedFlow<String> = player.notices
 
     init {
         viewModelScope.launch {
@@ -171,6 +195,12 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
 
 // ============================================================ BIBLIOTECA
 
+/** Rótulo de origem da fila ao tocar da lista de faixas (B11). PURO (testável em JVM). */
+fun trackSourceLabel(query: String): String {
+    val q = query.trim().lowercase()
+    return if (q.isEmpty()) "/all_tracks" else "/busca:$q"
+}
+
 enum class LibFilter { PLAYLISTS, ALBUNS, ARTISTAS, FAIXAS }
 
 data class PlaylistUi(val id: String, val name: String, val photo: String?, val count: Int, val locked: Boolean)
@@ -195,6 +225,8 @@ data class LibraryUi(
     val playlists: List<PlaylistUi> = emptyList(),
     val opened: OpenedPlaylist? = null,
     val favoriteKeys: Set<String> = emptySet(),
+    /** Último scan falhou (N2): a LIB mostra erro + ESCANEAR DE NOVO em vez de "0 FILES". */
+    val scanFailed: Boolean = false,
 )
 
 class LibraryViewModel(private val app: AppContainer) : ViewModel() {
@@ -217,14 +249,14 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
         val artists = lib.artists.filter { ok(it.name) }.let { if (asc) it else it.reversed() }
         val tracks = lib.tracks.filter { ok(it.title, it.artist, it.album, it.displayName) }
             .sortedBy { it.title.uppercase() }.let { if (asc) it else it.reversed() }
-        val playlistUis = pls.map { PlaylistUi(it.id, it.name, it.photo, PlaylistLogic.visibleCount(it.trackKeys, lib.scanned) { k -> lib.trackByKey(k) != null }, it.locked) }
+        val playlistUis = pls.map { PlaylistUi(it.id, it.name, it.photo, PlaylistLogic.visibleCount(it.trackKeys, lib.scanned && !lib.scanFailed) { k -> lib.trackByKey(k) != null }, it.locked) }
         val openedPl = opened?.let { id ->
             pls.firstOrNull { it.id == id }?.let { p ->
                 OpenedPlaylist(p.id, p.name, p.photo, p.locked, lib.tracksForKeys(p.trackKeys))
             }
         }
         val favKeys = pls.firstOrNull { it.id == Playlist.FAVORITES_ID }?.trackKeys?.toSet() ?: emptySet()
-        LibraryUi(f, q, asc, albums, artists, tracks, lib.tracks.size, lib.scanned, playlistUis, openedPl, favKeys)
+        LibraryUi(f, q, asc, albums, artists, tracks, lib.tracks.size, lib.scanned, playlistUis, openedPl, favKeys, scanFailed = lib.scanFailed)
     }.state(this, LibraryUi())
 
     fun setFilter(f: LibFilter) {
@@ -234,9 +266,12 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     fun setQuery(q: String) { query.value = q }
     fun toggleSort() = ascending.update { !it }
 
+    fun rescan() { app.library.rescan() }
     fun playAlbum(a: Album) = app.player.play(a.tracks, 0, a.title)
     fun playArtist(a: Artist) = app.player.play(a.tracks, 0, a.name)
-    fun playTrack(list: List<Track>, i: Int) = app.player.play(list, i, "/all_tracks")
+    /** Rótulo de origem: "/busca:<query>" com busca ativa; "/all_tracks" sem busca; [label] força outro (ex.: playlist). */
+    fun playTrack(list: List<Track>, i: Int, label: String? = null) =
+        app.player.play(list, i, label ?: trackSourceLabel(query.value))
 
     // ---- playlists
     fun createPlaylist(name: String, photo: Uri?) = viewModelScope.launch {
@@ -274,9 +309,11 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     private val _deleteRequests = MutableSharedFlow<IntentSender>(extraBufferCapacity = 1)
     val deleteRequests: SharedFlow<IntentSender> = _deleteRequests.asSharedFlow()
     private var pendingDeleteKey: String? = null
+    private var pendingDeleteId: Long? = null
 
     fun requestDeleteTrack(track: Track) {
         pendingDeleteKey = track.key
+        pendingDeleteId = track.id
         viewModelScope.launch(Dispatchers.IO) {
             val resolver = app.context.contentResolver
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -299,11 +336,14 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     fun onDeleteConfirmed() {
         val key = pendingDeleteKey ?: return
         pendingDeleteKey = null
+        // A1/A2: a faixa apagada sai também da fila do player (antes ficava e desalinhava/travava).
+        pendingDeleteId?.let { id -> viewModelScope.launch(Dispatchers.Main) { app.player.removeIds(setOf(id)) } }
+        pendingDeleteId = null
         app.playlists.purgeKey(key)
         app.library.rescan()
     }
 
-    fun cancelDelete() { pendingDeleteKey = null }
+    fun cancelDelete() { pendingDeleteKey = null; pendingDeleteId = null }
 }
 
 // ============================================================ EQ
