@@ -1,54 +1,6 @@
 package com.mpx.player.playback
 
 import androidx.media3.common.PlaybackException
-import kotlin.random.Random
-
-/**
- * Ordem embaralhada de [n] itens com [first] na frente e o resto sorteado (Fisher-Yates via
- * shuffled). É o formato que o DefaultShuffleOrder(int[], seed) do Media3 espera: posição -> índice.
- * n <= 0 -> vazio; [first] fora da faixa é ajustado. PURO p/ teste JVM.
- *
- * Por que: o Media3 sorteia a ordem só no setMediaItems e NUNCA de novo; a faixa atual cai em
- * posição aleatória e, com repeat OFF, as que ficaram "antes" dela nunca tocam (A5), e desligar/
- * religar ou cada volta do REPEAT ALL repetem a mesma ordem (A6).
- */
-fun shuffledWithFirst(n: Int, first: Int, random: Random = Random.Default, last: Int = -1): IntArray {
-    if (n <= 0) return IntArray(0)
-    val f = first.coerceIn(0, n - 1)
-    val rest = (0 until n).filter { it != f }.shuffled(random).toMutableList()
-    // B3: [last] (a que acabou de tocar na volta do REPEAT ALL) vai p/ o fim, não logo em seguida.
-    if (last != f && rest.remove(last)) rest.add(last)
-    return IntArray(n) { if (it == 0) f else rest[it - 1] }
-}
-
-/**
- * N1: entrou na ÚLTIMA faixa da ordem embaralhada (com shuffle + REPEAT ALL). É aí que a próxima
- * volta é sorteada: a atual (última da volta velha) vira a 1ª da nova, então a 1ª e a última
- * mudam a cada volta e cada faixa toca uma vez por volta. n < 3: nada a sortear. PURO.
- */
-fun isEnteringLastOfOrder(n: Int, currentIndex: Int, lastInOrder: Int): Boolean =
-    n >= 3 && currentIndex >= 0 && currentIndex == lastInOrder
-
-/**
- * N1: ordem da próxima volta. [current] primeiro (já está tocando) e o resto sorteado; com n >= 4
- * a faixa que tocou logo antes ([previous]) não pode ser a seguinte (evita "Y, Z, Y"). Com n == 3
- * a restrição forçaria sempre a mesma ordem, então fica livre. PURO.
- */
-fun lapOrder(n: Int, current: Int, previous: Int, random: Random = Random.Default): IntArray {
-    val order = shuffledWithFirst(n, current, random)
-    if (n >= 4 && order[1] == previous && previous != order[0]) {
-        val j = 2 + random.nextInt(n - 2)
-        order[1] = order[j].also { order[j] = order[1] }
-    }
-    return order
-}
-
-/**
- * Volta completa do REPEAT ALL com shuffle: a transição automática saiu da ÚLTIMA da ordem
- * embaralhada e entrou na PRIMEIRA. Só aí sorteamos uma ordem nova (A6). PURO.
- */
-fun isShuffleLap(previousIndex: Int, currentIndex: Int, lastInOrder: Int, firstInOrder: Int): Boolean =
-    previousIndex >= 0 && previousIndex == lastInOrder && currentIndex == firstInOrder && previousIndex != currentIndex
 
 /**
  * Erro que justifica pular p/ a próxima faixa (A2): I/O (arquivo apagado, sem permissão, SD

@@ -9,10 +9,8 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -29,7 +27,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 class PlaybackService : MediaSessionService() {
 
@@ -39,10 +36,8 @@ class PlaybackService : MediaSessionService() {
     private var crossfade = false
     private var fadeInUntil = 0L
 
-    /** setMediaItems chegou: no próximo PLAYLIST_CHANGED a ordem embaralhada começa pela escolhida. */
-    private var reshuffleOnNewPlaylist = false
-    /** Índice antes da última transição (p/ detectar a volta do REPEAT ALL com shuffle). */
-    private var lastIndex = -1
+    /** 1.8: modelo único de shuffle (a lista do player é a ordem real de reprodução). */
+    private var engine: QueueEngine? = null
     private var consecutiveSkips = 0
     /** true enquanto aplica o modo salvo (essas mudanças não são "do usuário" nem são regravadas). */
     private var restoringModes = false
@@ -67,6 +62,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.audioSessionId = sessionId
+        engine = QueueEngine(player).also { it.attach() }
 
         val fx = AudioEffects(sessionId)
         effects = fx
@@ -102,37 +98,10 @@ class PlaybackService : MediaSessionService() {
                     fadeInUntil = 0L
                     player.volume = 1f
                 }
-                val prev = lastIndex
-                lastIndex = player.currentMediaItemIndex
-                // A6/N1: com shuffle + REPEAT ALL, ao ENTRAR na última da ordem sorteamos a próxima volta
-                // com ela primeiro. Assim a 1ª e a última mudam a cada volta (antes ficavam fixas) e
-                // cada faixa continua tocando uma vez por volta.
-                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
-                    player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL
-                ) {
-                    val tl = player.currentTimeline
-                    val n = player.mediaItemCount
-                    if (!tl.isEmpty && isEnteringLastOfOrder(n, lastIndex, tl.getLastWindowIndex(true))) {
-                        val order = lapOrder(n, lastIndex, prev, Random.Default)
-                        if (order.size == player.mediaItemCount) {
-                            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, Random.nextLong()))
-                        }
-                    }
-                }
-            }
-
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || !reshuffleOnNewPlaylist) return
-                reshuffleOnNewPlaylist = false
-                lastIndex = player.currentMediaItemIndex
-                // Fila nova com shuffle já ligado (decisão 1): a escolhida toca primeiro e TODAS as
-                // outras vêm depois, inclusive com repeat OFF (sem isso caía no A5).
-                if (player.shuffleModeEnabled) reshuffleCurrentFirst(player)
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                // Ligar o shuffle (app, notificação ou Bluetooth): ordem NOVA a partir da atual (A5/A6).
-                if (shuffleModeEnabled) reshuffleCurrentFirst(player)
+                // A reordenação física (ligar/desligar) é do QueueEngine; aqui só persiste o modo.
                 if (!restoringModes) {
                     userChangedModes = true
                     scope.launch { runCatching { settings.setShuffle(shuffleModeEnabled) } }
@@ -180,7 +149,7 @@ class PlaybackService : MediaSessionService() {
                     startIndex: Int,
                     startPositionMs: Long,
                 ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-                    reshuffleOnNewPlaylist = true
+                    engine?.newPlaylistPending = true
                     return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
                 }
 
@@ -196,19 +165,6 @@ class PlaybackService : MediaSessionService() {
                 )
             })
             .build()
-    }
-
-    /**
-     * Ordem embaralhada nova com a faixa atual primeiro. Roda na thread do player (callbacks do
-     * listener e o scope são Main = looper do ExoPlayer). Fila vazia ou de 1 item: nada a fazer.
-     */
-    @OptIn(UnstableApi::class)
-    private fun reshuffleCurrentFirst(player: ExoPlayer, last: Int = -1) {
-        val n = player.mediaItemCount
-        if (n < 2) return
-        val order = shuffledWithFirst(n, player.currentMediaItemIndex, Random.Default, last)
-        if (order.size != player.mediaItemCount) return
-        player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, Random.nextLong()))
     }
 
     /** Crossfade simplificado: fade-out nos últimos 4 s e fade-in no início da próxima faixa. */
@@ -245,6 +201,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         scope.cancel()
+        engine?.detach()
+        engine = null
         session?.run {
             player.release()
             release()

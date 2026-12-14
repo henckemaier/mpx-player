@@ -84,15 +84,6 @@ class QueuePureFunctionsTest {
     @Test fun `sem shuffle usa a primeira da timeline`() =
         assertEquals(0, firstWindowToRestart(false, firstShuffled = 7, firstLinear = 0, shuffle = false))
 
-    @Test fun `integra com ShuffleOrder - A9 reinicia na primeira da ordem`() {
-        val order = shuffledWithFirst(10, 4)
-        val so = androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, 1L)
-        assertEquals(4, firstWindowToRestart(false, so.firstIndex, 0, shuffle = true))
-        assertEquals(0, firstWindowToRestart(false, so.firstIndex, 0, shuffle = false))
-    }
-
-    // ---------------------------------------------------------------- PendingCommand (A13)
-
     @Test fun `comando guardado roda uma vez ao conectar`() {
         val p = PendingCommand<StringBuilder>()
         p.set { it.append("A") }
