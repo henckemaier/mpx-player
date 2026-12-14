@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,11 +51,15 @@ import com.mpx.player.model.Track
 import com.mpx.player.ui.LibFilter
 import com.mpx.player.ui.LibraryUi
 import com.mpx.player.ui.LibraryViewModel
+import com.mpx.player.ui.albumMeta
+import com.mpx.player.ui.albumSubtitle
+import com.mpx.player.ui.albumYear
 import com.mpx.player.ui.OpenedPlaylist
 import com.mpx.player.ui.PlayerUi
 import com.mpx.player.ui.PlaylistUi
 import com.mpx.player.ui.components.Cover
 import com.mpx.player.ui.components.DashedDivider
+import com.mpx.player.ui.components.IconButton
 import com.mpx.player.ui.components.MpxIcons
 import com.mpx.player.ui.components.PlaylistCover
 import com.mpx.player.ui.components.TextButton
@@ -66,7 +72,7 @@ import com.mpx.player.ui.components.tap
 import com.mpx.player.ui.theme.Mpx
 
 @Composable
-fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, onOpenPlayer: () -> Unit) {
+fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, mini: MiniPlayerActions, onOpenPlayer: () -> Unit) {
     val c = Mpx.colors
     var dialog by remember { mutableStateOf<LibDialog?>(null) }
 
@@ -81,6 +87,9 @@ fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, onOpenP
     // Voltar com uma playlist aberta fecha a playlist (antes de sair da aba LIB).
     BackHandler(enabled = ui.filter == LibFilter.PLAYLISTS && ui.opened != null) { vm.closePlaylist() }
 
+    // Voltar com um álbum aberto fecha o detalhe do álbum.
+    BackHandler(enabled = ui.filter == LibFilter.ALBUNS && ui.openedAlbum != null) { vm.closeAlbum() }
+
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SearchRow(ui, vm)
         FilterRow(ui.filter, vm::setFilter)
@@ -88,11 +97,21 @@ fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, onOpenP
         Box(Modifier.weight(1f)) {
             when {
                 !ui.scanned -> Txt("> INDEXANDO /music ...", size = 12.sp, color = c.dim)
+                ui.filter == LibFilter.ALBUNS && ui.openedAlbum != null ->
+                    AlbumDetail(
+                        ui.openedAlbum, player.current?.id,
+                        onBack = vm::closeAlbum,
+                        onPlayInOrder = { vm.playAlbumInOrder(ui.openedAlbum); onOpenPlayer() },
+                        onPlayShuffled = { vm.playAlbumShuffled(ui.openedAlbum); onOpenPlayer() },
+                        onPlayTrack = { i -> vm.playTrack(ui.openedAlbum.tracks, i, ui.openedAlbum.title); onOpenPlayer() },
+                        onLong = { dialog = LibDialog.TrackMenu(it) },
+                    )
                 ui.filter == LibFilter.PLAYLISTS && ui.opened != null ->
                     PlaylistDetail(
                         ui.opened, player.current?.id,
                         onBack = vm::closePlaylist,
-                        onPlay = { vm.playPlaylist(ui.opened.id); onOpenPlayer() },
+                        onPlayInOrder = { vm.playPlaylistInOrder(ui.opened.id); onOpenPlayer() },
+                        onPlayShuffled = { vm.playPlaylistShuffled(ui.opened.id); onOpenPlayer() },
                         onPlayTrack = { list, i -> vm.playTrack(list, i, "/" + ui.opened.name.lowercase()); onOpenPlayer() },
                         onRemove = { key -> vm.removeFromPlaylist(ui.opened.id, key) },
                         onLong = { dialog = LibDialog.TrackMenu(it) },
@@ -118,7 +137,7 @@ fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, onOpenP
                     LibFilter.ARTISTAS -> ui.artists.isEmpty()
                     else -> ui.tracks.isEmpty()
                 } -> NoResults(ui.query) { vm.setQuery("") }
-                ui.filter == LibFilter.ALBUNS -> AlbumGrid(ui.albums, player.current?.albumId) { vm.playAlbum(it); onOpenPlayer() }
+                ui.filter == LibFilter.ALBUNS -> AlbumGrid(ui.albums, player.current?.albumId) { vm.openAlbum(it) }
                 ui.filter == LibFilter.ARTISTAS -> ArtistList(ui.artists) { vm.playArtist(it); onOpenPlayer() }
                 else -> TrackList(
                     ui.tracks, player.current?.id, ui.favoriteKeys,
@@ -128,22 +147,91 @@ fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, onOpenP
             }
         }
 
-        player.current?.let { t ->
-            Row(
-                Modifier.fillMaxWidth().height(44.dp).background(c.accent).tap(onClick = onOpenPlayer).padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Txt(
-                    "${if (player.isPlaying) "▶" else "‖"} ${t.title.uppercase()} — ${t.artist.uppercase()}",
-                    Modifier.weight(1f), size = 12.sp, color = c.onAccent,
-                )
-                Txt(formatTime(player.positionMs), Modifier.padding(start = 8.dp), size = 12.sp, color = c.onAccent)
-            }
-        }
+        if (player.queue.isNotEmpty()) player.current?.let { t -> MiniPlayer(t, player.isPlaying, mini, onOpenPlayer) }
     }
 
     LibraryDialogs(dialog, ui.playlists, vm, onDismiss = { dialog = null }, onEditTrack = { dialog = LibDialog.EditTrack(it) })
+}
+
+/** Ações do mini-player do rodapé da LIB (vêm do PlayerViewModel). */
+data class MiniPlayerActions(val previous: () -> Unit, val toggle: () -> Unit, val next: () -> Unit)
+
+/** Mini-player: "▶ TÍTULO — ARTISTA" (toque abre PLAY) + anterior / tocar-pausar / próxima, 48dp cada. */
+@Composable
+private fun MiniPlayer(t: Track, playing: Boolean, a: MiniPlayerActions, onOpenPlayer: () -> Unit) {
+    val c = Mpx.colors
+    Row(Modifier.fillMaxWidth().height(48.dp).background(c.accent), verticalAlignment = Alignment.CenterVertically) {
+        Txt(
+            "${if (playing) "▶" else "‖"} ${t.title.uppercase()} — ${t.artist.uppercase()}",
+            Modifier.weight(1f).fillMaxHeight().tap(onClick = onOpenPlayer).padding(horizontal = 10.dp).wrapContentHeight(Alignment.CenterVertically),
+            size = 12.sp, color = c.onAccent,
+        )
+        val b = Modifier.width(48.dp).fillMaxHeight()
+        IconButton(MpxIcons.Prev, "Anterior", b, filled = true, border = c.accent, iconSize = 20.dp, onClick = a.previous)
+        IconButton(
+            if (playing) MpxIcons.Pause else MpxIcons.Play, if (playing) "Pausar" else "Tocar", b,
+            filled = true, border = c.accent, iconSize = 20.dp, onClick = a.toggle,
+        )
+        IconButton(MpxIcons.Next, "Próxima", b, filled = true, border = c.accent, iconSize = 20.dp, onClick = a.next)
+    }
+}
+
+/** Par de botões TOCAR (ordem, shuffle desligado) / ALEATÓRIO (shuffle ligado), 48dp. */
+@Composable
+private fun PlayModeButtons(onInOrder: () -> Unit, onShuffled: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TextButton("▶ TOCAR", Modifier.weight(1f).height(48.dp), filled = true, onClick = onInOrder)
+        TextButton("⤮ ALEATÓRIO", Modifier.weight(1f).height(48.dp), onClick = onShuffled)
+    }
+}
+
+/** Detalhe do álbum (LIB > ÁLBUNS): cabeçalho, TOCAR/ALEATÓRIO e a lista numerada de faixas. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AlbumDetail(
+    a: Album,
+    playingId: Long?,
+    onBack: () -> Unit,
+    onPlayInOrder: () -> Unit,
+    onPlayShuffled: () -> Unit,
+    onPlayTrack: (Int) -> Unit,
+    onLong: (Track) -> Unit,
+) {
+    val c = Mpx.colors
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().frame().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Cover(a.tracks.firstOrNull(), Modifier.size(92.dp).frame(c.accent))
+            Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+                Txt(a.title.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
+                Column {
+                    Txt(albumSubtitle(a.artist, albumYear(a.tracks)), size = 11.sp, color = c.dim, lineHeight = 16.sp)
+                    Txt(albumMeta(a.tracks.size, a.durationMs), size = 11.sp, color = c.dim, lineHeight = 16.sp)
+                }
+                TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack)
+            }
+        }
+        PlayModeButtons(onPlayInOrder, onPlayShuffled)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().frame()) {
+            itemsIndexed(a.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
+                val playing = t.id == playingId
+                val fg = if (playing) c.onAccent else c.accent
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .background(if (playing) c.accent else c.bg)
+                        .combinedClickable(role = Role.Button, onClick = { onPlayTrack(i) }, onLongClick = { onLong(t) })
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Txt("%02d".format(i + 1), Modifier.width(34.dp), size = 12.sp, color = fg)
+                    Txt((if (playing) "▶ " else "") + t.title.uppercase(), Modifier.weight(1f), size = 12.sp, color = fg)
+                    Txt(formatTime(t.durationMs), Modifier.width(52.dp), size = 12.sp, color = fg, align = TextAlign.End)
+                }
+                DashedDivider()
+            }
+        }
+    }
 }
 
 /** Busca sem resultado: diz o que foi procurado e oferece sair do beco sem saída. */
@@ -244,7 +332,8 @@ private fun PlaylistDetail(
     pl: OpenedPlaylist,
     playingId: Long?,
     onBack: () -> Unit,
-    onPlay: () -> Unit,
+    onPlayInOrder: () -> Unit,
+    onPlayShuffled: () -> Unit,
     onPlayTrack: (List<Track>, Int) -> Unit,
     onRemove: (String) -> Unit,
     onLong: (Track) -> Unit,
@@ -257,12 +346,10 @@ private fun PlaylistDetail(
             Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
                 Txt((if (pl.locked) "♥ " else "") + pl.name.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
                 Txt("${pl.tracks.size} FAIXAS", size = 11.sp, color = c.dim)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack)
-                    TextButton("▶ PLAY", Modifier.height(48.dp), size = 11.sp, filled = true, onClick = onPlay)
-                }
+                TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack)
             }
         }
+        if (pl.tracks.isNotEmpty()) PlayModeButtons(onPlayInOrder, onPlayShuffled)
         if (pl.tracks.isEmpty()) {
             Txt("> PLAYLIST VAZIA. USE O TOQUE LONGO EM FAIXAS PARA ADICIONAR.", size = 11.sp, color = c.dim, maxLines = 3)
         } else {

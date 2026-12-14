@@ -82,7 +82,7 @@ private fun EqHeader(eq: EqSettings, actions: EqActions) {
     val c = Mpx.colors
     InvertedBar("> EQUALIZER // 10 BAND", trailing = {
         Box(
-            Modifier.height(30.dp).background(c.onAccent).tap(onClick = actions.toggleOn).padding(horizontal = 12.dp),
+            Modifier.fillMaxHeight().background(c.onAccent).tap(onClick = actions.toggleOn).padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center,
         ) { Txt(if (eq.enabled) "[ON ]" else "[OFF]", size = 20.sp, display = true) }
     })

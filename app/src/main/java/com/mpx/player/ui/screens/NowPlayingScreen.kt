@@ -49,6 +49,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -98,19 +102,12 @@ data class NowPlayingActions(
     val openQueue: () -> Unit,
 )
 
+/**
+ * Linhas avulsas do CMD.LOG: mudanças de modo (não a composição inicial) e avisos do player.
+ * Chamado no shell para valer em qualquer aba.
+ */
 @Composable
-fun NowPlayingScreen(
-    ui: PlayerUi,
-    tech: TechInfo,
-    lyrics: List<LyricLine>,
-    volume: VolumeState,
-    favorite: Boolean,
-    playlists: List<Playlist>,
-    notices: Flow<String>,
-    actions: NowPlayingActions,
-) {
-    var showPicker by remember { mutableStateOf(false) }
-    // Linhas avulsas do CMD.LOG: mudanças de modo (não a composição inicial) e avisos do player.
+fun rememberCmdLog(ui: PlayerUi, notices: Flow<String>): List<String> {
     val extraLog = remember { mutableStateListOf<String>() }
     val latest = rememberUpdatedState(ui)
     LaunchedEffect(Unit) {
@@ -125,6 +122,21 @@ fun NowPlayingScreen(
         }
         launch { notices.collect { extraLog.addLog(it) } }
     }
+    return extraLog
+}
+
+@Composable
+fun NowPlayingScreen(
+    ui: PlayerUi,
+    tech: TechInfo,
+    lyrics: List<LyricLine>,
+    volume: VolumeState,
+    favorite: Boolean,
+    playlists: List<Playlist>,
+    extraLog: List<String>,
+    actions: NowPlayingActions,
+) {
+    var showPicker by remember { mutableStateOf(false) }
     if (Mpx.landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(0.44f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -244,7 +256,7 @@ private fun NpProgress(ui: PlayerUi, actions: NowPlayingActions) {
     val c = Mpx.colors
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val frac = if (ui.durationMs > 0) (ui.positionMs.toFloat() / ui.durationMs).coerceIn(0f, 1f) else 0f
-        SegmentBar(24, (frac * 24).roundToInt(), onSeek = actions.seek)
+        SegmentBar(24, (frac * 24).roundToInt(), onSeek = actions.seek, description = "Posição da faixa")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Txt(formatTime(ui.positionMs), size = 20.sp, display = true)
             Txt("[${(frac * 100).roundToInt()}%]", size = 20.sp, display = true, color = c.dim)
@@ -346,6 +358,11 @@ private fun VolumeRow(volume: VolumeState, onSet: (Float) -> Unit, onMute: () ->
             Modifier
                 .weight(1f)
                 .height(28.dp)
+                .semantics {
+                    contentDescription = "Volume"
+                    progressBarRangeInfo = ProgressBarRangeInfo(lit.toFloat(), 0f..20f, 19)
+                    setProgress { v -> onSet((v / 20f).coerceIn(0f, 1f)); true }
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val d = awaitFirstDown()
@@ -467,6 +484,11 @@ private fun VerticalVolume(volume: VolumeState, onSet: (Float) -> Unit, onMute: 
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 7.dp, vertical = 6.dp)
+                .semantics {
+                    contentDescription = "Volume"
+                    progressBarRangeInfo = ProgressBarRangeInfo(lit.toFloat(), 0f..20f, 19)
+                    setProgress { v -> onSet((v / 20f).coerceIn(0f, 1f)); true }
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val d = awaitFirstDown()
@@ -578,7 +600,10 @@ private fun CmdLog(ui: PlayerUi, tech: TechInfo, onEmpty: () -> Unit, extraLog: 
     val c = Mpx.colors
     val t = ui.current
     val cursor = blinkingCursor()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Bottom) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(scroll), verticalArrangement = Arrangement.Bottom) {
         val lines = if (t == null) listOf(
             "@ECHO OFF",
             "> MOUNT /music ...... OK",
@@ -591,9 +616,9 @@ private fun CmdLog(ui: PlayerUi, tech: TechInfo, onEmpty: () -> Unit, extraLog: 
             "> BUFFER [##########] 100%",
             "> SRC ${ui.sourceLabel.ifEmpty { t.album }.uppercase()}",
         )
-        lines.forEach { Txt(it, size = 11.sp, color = c.dim, lineHeight = 17.sp) }
+        lines.forEach { Txt(it, size = 11.sp, color = c.dim, lineHeight = 17.sp, maxLines = 2) }
         Column(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
-            extraLog.forEach { Txt(it, size = 11.sp, color = c.dim, lineHeight = 17.sp) }
+            extraLog.forEach { Txt(it, size = 11.sp, color = c.dim, lineHeight = 17.sp, maxLines = 2) }
         }
         val last = when {
             t == null -> "> WAITING"
@@ -602,9 +627,10 @@ private fun CmdLog(ui: PlayerUi, tech: TechInfo, onEmpty: () -> Unit, extraLog: 
             else -> "> PAUSE ${t.displayName.uppercase()}"
         }
         Row(if (t == null) Modifier.tap(onClick = onEmpty) else Modifier) {
-            Txt(last, Modifier.weight(1f, fill = false), size = 11.sp, lineHeight = 17.sp)
+            Txt(last, Modifier.weight(1f, fill = false), size = 11.sp, lineHeight = 17.sp, maxLines = 2)
             Txt(cursor, Modifier.background(if (cursor == "_") c.accent else c.bg), size = 11.sp, color = c.onAccent, lineHeight = 17.sp)
         }
+    }
     }
 }
 
