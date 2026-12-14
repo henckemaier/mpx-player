@@ -185,6 +185,19 @@ class PlayerController(
         }
     }
 
+    /** M4 (corpo PROVISÓRIO até o motor novo): TOCAR = ordem do álbum/playlist, com o shuffle desligado. */
+    fun playInOrder(tracks: List<Track>, label: String) {
+        withController { it.shuffleModeEnabled = false }
+        play(tracks, 0, label)
+    }
+
+    /** M4 (corpo PROVISÓRIO até o motor novo): ALEATÓRIO = liga o shuffle e começa por uma faixa sorteada. */
+    fun playShuffled(tracks: List<Track>, label: String) {
+        if (tracks.isEmpty()) return
+        withController { it.shuffleModeEnabled = true }
+        play(tracks, kotlin.random.Random.nextInt(tracks.size), label)
+    }
+
     fun toggle() = withController { c ->
         if (c.isPlaying) c.pause() else {
             _state.update { it.copy(error = null) }
