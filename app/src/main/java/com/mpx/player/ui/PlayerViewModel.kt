@@ -1,0 +1,166 @@
+package com.mpx.player.ui
+
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.mpx.player.AppContainer
+import com.mpx.player.data.LibraryState
+import com.mpx.player.data.PlaylistLogic
+import com.mpx.player.model.LyricLine
+import com.mpx.player.model.Playlist
+import com.mpx.player.model.Track
+import com.mpx.player.playback.PlayerState
+import com.mpx.player.playback.RepeatMode
+import com.mpx.player.playback.VolumeState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// ============================================================ PLAYER (Now Playing + Fila)
+
+/**
+ * Item da fila ALINHADO com a fila real do player (A1): [track] é null quando o id não está mais
+ * na biblioteca (faixa excluída, arquivo movido, SD removido). A UI mostra `<ARQUIVO AUSENTE>`.
+ */
+data class QueueEntry(val id: Long, val track: Track?)
+
+data class PlayerUi(
+    val current: Track? = null,
+    /** Mesmo tamanho e mesma ordem da fila do player: [index] vale direto aqui (A1/A15). */
+    val queue: List<QueueEntry> = emptyList(),
+    val index: Int = -1,
+    /** Próxima faixa REAL segundo o player (respeita repeat ALL); -1 = fim da fila. Com shuffle, ver [shuffle]. */
+    val nextIndex: Int = -1,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val shuffle: Boolean = false,
+    val repeat: RepeatMode = RepeatMode.OFF,
+    val sourceLabel: String = "",
+    val error: String? = null,
+) {
+    val totalMs: Long get() = queue.sumOf { it.track?.durationMs ?: 0L }
+    val remainingMs: Long
+        get() = queue.drop(index.coerceAtLeast(0)).sumOf { it.track?.durationMs ?: 0L } -
+            positionMs.coerceAtMost(current?.durationMs ?: 0)
+}
+
+/**
+ * Estado da UI do player a partir do estado do player e da biblioteca. PURO (testável em JVM).
+ * A fila NÃO é filtrada: ids ausentes da biblioteca viram [QueueEntry] com track null, então
+ * [PlayerUi.index] continua apontando para o mesmo item (antes: mapNotNull desalinhava, A1).
+ */
+fun buildPlayerUi(p: PlayerState, track: (Long) -> Track?): PlayerUi {
+    val queue = p.queue.map { QueueEntry(it, track(it)) }
+    val current = queue.getOrNull(p.index)?.track
+    return PlayerUi(
+        current = current,
+        queue = queue,
+        index = if (p.index in queue.indices) p.index else -1,
+        nextIndex = if (p.nextIndex in queue.indices) p.nextIndex else -1,
+        isPlaying = p.isPlaying,
+        positionMs = p.positionMs,
+        durationMs = if (p.durationMs > 0) p.durationMs else (current?.durationMs ?: 0),
+        shuffle = p.shuffle,
+        repeat = p.repeat,
+        sourceLabel = p.sourceLabel,
+        error = p.error,
+    )
+}
+
+data class TechInfo(val format: String = "---", val bitrate: String = "---", val sampleRate: String = "---", val extra: String = "")
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlayerViewModel(private val app: AppContainer) : ViewModel() {
+
+    private val player = app.player
+
+    val ui: StateFlow<PlayerUi> = combine(player.state, app.library.state) { p: PlayerState, lib: LibraryState ->
+        buildPlayerUi(p) { lib.track(it) }
+    }.state(this, PlayerUi())
+
+    private val currentTrack = ui.map { it.current }.distinctUntilChanged { a, b -> a?.id == b?.id }
+
+    val lyrics: StateFlow<List<LyricLine>> = combine(
+        currentTrack,
+        app.settings.settings.map { it.lrcTreeUri }.distinctUntilChanged(),
+        app.lyrics.version,
+    ) { t, tree, _ -> t to tree }
+        .flatMapLatest { (t, tree) -> if (t == null) flowOf(emptyList()) else flow { emit(app.lyrics.load(t, tree)) } }
+        .state(this, emptyList())
+
+    val tech: StateFlow<TechInfo> = currentTrack
+        .flatMapLatest { t -> if (t == null) flowOf(TechInfo()) else flow { emit(readTech(t)) } }
+        .state(this, TechInfo())
+
+    val volume: StateFlow<VolumeState> = player.volume
+
+    /** Linhas avulsas p/ o CMD.LOG vindas do player (ex.: "> FIM DA FILA"). */
+    val notices: kotlinx.coroutines.flow.SharedFlow<String> = player.notices
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                player.pollVolume(); delay(1_000)
+            }
+        }
+    }
+
+    private suspend fun readTech(t: Track): TechInfo = withContext(Dispatchers.IO) {
+        var rate = "---"
+        var bitrate = t.bitrate?.let { "${it / 1000}K" } ?: "---"
+        val retr = MediaMetadataRetriever()
+        try {
+            retr.setDataSource(app.context, t.uri)
+            if (bitrate == "---") retr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()?.let { bitrate = "${it / 1000}K" }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                retr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()?.let {
+                    rate = if (it % 1000 == 0) "${it / 1000}kHz" else String.format(java.util.Locale.US, "%.1fkHz", it / 1000f)
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            runCatching { retr.release() }
+        }
+        TechInfo(
+            format = t.format,
+            bitrate = bitrate,
+            sampleRate = rate,
+            extra = t.year?.let { "ANO - $it" } ?: "TRK - %02d".format(t.trackNumber.coerceAtLeast(1)),
+        )
+    }
+
+    fun toggle() = player.toggle()
+    fun next() = player.next()
+    fun previous() = player.previous()
+    fun seek(f: Float) = player.seekToFraction(f)
+    fun toggleShuffle() = player.toggleShuffle()
+    fun cycleRepeat() = player.cycleRepeat()
+    fun setVolume(f: Float) = player.setVolume(f)
+    fun toggleMute() = player.toggleMute()
+    fun playIndex(i: Int) = player.seekToIndex(i)
+    fun shuffleQueue() = player.shuffleQueue()
+    fun clearQueue() = player.clearQueue()
+    fun play() = player.play()
+
+    // ---- favoritos / playlists (botão de marcador no Now Playing)
+    val favorite: StateFlow<Boolean> = combine(currentTrack, app.playlists.playlists) { t, pls ->
+        t != null && PlaylistLogic.isFavorite(pls, t.key)
+    }.state(this, false)
+
+    val playlists: StateFlow<List<Playlist>> = app.playlists.playlists
+
+    fun toggleFavorite() { ui.value.current?.let { app.playlists.toggleFavorite(it.key) } }
+    fun addCurrentToPlaylist(id: String) { ui.value.current?.let { app.playlists.addTrack(id, it.key) } }
+}
