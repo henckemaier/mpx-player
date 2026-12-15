@@ -208,4 +208,23 @@ class QueuePersistenceTest {
         assertTrue(!onlySmallPositionChange(a, a.copy(index = 0, shuffle = true, positionMs = 11_000), 30_000))
         assertTrue(!onlySmallPositionChange(null, a, 30_000))
     }
+
+    @Test fun `S-M2-5 - foto final ao fechar o app com fila restaurada podada guarda as faixas ausentes`() {
+        val saved = SavedQueue((1L..5L).map { com.mpx.player.data.SavedEntry(it, it - 1.0) }, 2, 4_000, true, 2, "/y", 0)
+        val r = restoreQueue(saved, listOf(1L, 3L, 5L).associateWith { info(it) })!! // SD parcial: 2 e 4 ausentes
+        val p = newPlayer()
+        val sv = QueueSaver(p, scope, { 9L }, { })
+        p.setMediaItems(r.items, r.index, r.positionMs); sv.keepMissingFrom(r); settle()
+        // Usuário fecha o app sem mexer na fila: onTaskRemoved/onDestroy -> finalSnapshot.
+        val fin = sv.finalSnapshot()!!
+        assertEquals((1L..5L).toList(), fin.items.map { it.id })
+        assertEquals(3L, fin.items[fin.index].id)
+        // Desligado (restauração em andamento) não grava nada.
+        sv.enabled = false
+        assertNull(sv.finalSnapshot())
+        // Depois de mexer na fila, a foto final é a fila real.
+        sv.enabled = true
+        p.removeMediaItem(2); settle()
+        assertEquals(listOf(1L, 3L), sv.finalSnapshot()!!.items.map { it.id })
+    }
 }

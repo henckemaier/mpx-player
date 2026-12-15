@@ -100,3 +100,13 @@ fun crossfadeTarget(
         else -> 1f
     }
 }
+
+/** M4-5: linha do CMD.LOG para a troca de shuffle feita pelo usuário. PURO. */
+fun shuffleLine(on: Boolean): String = if (on) "> SHUFFLE ON" else "> SHUFFLE OFF"
+
+/** M4-5: linha do CMD.LOG para a troca de repeat feita pelo usuário ([mode] = Player.REPEAT_MODE_*). PURO. */
+fun repeatLine(mode: Int): String = when (mode) {
+    Player.REPEAT_MODE_ALL -> "> REPEAT ALL"
+    Player.REPEAT_MODE_ONE -> "> REPEAT ONE"
+    else -> "> REPEAT OFF"
+}

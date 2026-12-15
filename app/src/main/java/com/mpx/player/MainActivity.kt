@@ -251,8 +251,9 @@ private fun MainContent(
             val volume by playerVm.volume.collectAsStateWithLifecycle()
             val favorite by playerVm.favorite.collectAsStateWithLifecycle()
             val playlists by playerVm.playlists.collectAsStateWithLifecycle()
+            val live by playerVm.live.collectAsStateWithLifecycle()
             NowPlayingScreen(
-                player, tech, lyrics, volume, favorite, playlists, cmdLog,
+                live, tech, lyrics, volume, favorite, playlists, cmdLog,
                 NowPlayingActions(
                     toggle = playerVm::toggle,
                     next = { playerVm.next() },
@@ -282,6 +283,8 @@ private fun MainContent(
         Tab.QUEUE -> {
             val libVm = mpxViewModel { LibraryViewModel(it) }
             val libUi by libVm.ui.collectAsStateWithLifecycle()
+            val position = playerVm.position.collectAsStateWithLifecycle()
+            val hasSavedQueue by playerVm.hasSavedQueue.collectAsStateWithLifecycle()
             QueueScreen(
             player,
             QueueActions(
@@ -290,13 +293,13 @@ private fun MainContent(
                 clear = playerVm::clearQueue,
                 play = { playerVm.play(); onTab(Tab.PLAY) },
                 openLibrary = { onTab(Tab.LIB) },
-                resume = playerVm::resumeLastQueue,
+                resume = if (hasSavedQueue) playerVm::resumeLastQueue else null,
                 remove = playerVm::removeAt,
                 move = playerVm::move,
                 moveToNext = playerVm::moveToNext,
                 addToPlaylist = libVm::addToPlaylist,
             ),
-            undo, libUi.playlists,
+            undo, libUi.playlists, position,
             )
         }
         Tab.EQ -> {

@@ -143,4 +143,14 @@ class QueuePureFunctionsTest {
         p.set { got = it }; p.flush("controller")
         assertEquals("controller", got); assertNull(null)
     }
+
+    // ---------------------------------------------------------------- M4-5: linhas de modo (ação do usuário)
+
+    @Test fun `M4-5 linhas do CMD LOG para shuffle e repeat`() {
+        assertEquals("> SHUFFLE ON", shuffleLine(true))
+        assertEquals("> SHUFFLE OFF", shuffleLine(false))
+        assertEquals("> REPEAT ALL", repeatLine(Player.REPEAT_MODE_ALL))
+        assertEquals("> REPEAT ONE", repeatLine(Player.REPEAT_MODE_ONE))
+        assertEquals("> REPEAT OFF", repeatLine(Player.REPEAT_MODE_OFF))
+    }
 }

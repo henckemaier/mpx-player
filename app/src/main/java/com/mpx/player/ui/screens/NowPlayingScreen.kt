@@ -111,15 +111,8 @@ fun rememberCmdLog(ui: PlayerUi, notices: Flow<String>): List<String> {
     val extraLog = remember { mutableStateListOf<String>() }
     val latest = rememberUpdatedState(ui)
     LaunchedEffect(Unit) {
-        // Só registra troca com faixa carregada: a restauração do modo salvo na abertura (A4) não vira linha.
-        launch { snapshotFlow { latest.value.shuffle }.drop(1).filter { latest.value.current != null }.collect { extraLog.addLog(if (it) "> SHUFFLE ON" else "> SHUFFLE OFF") } }
-        launch {
-            snapshotFlow { latest.value.repeat }.drop(1).filter { latest.value.current != null }.collect {
-                extraLog.addLog(
-                    when (it) { RepeatMode.ALL -> "> REPEAT ALL"; RepeatMode.ONE -> "> REPEAT ONE"; RepeatMode.OFF -> "> REPEAT OFF" },
-                )
-            }
-        }
+        // M4-5: as linhas "> SHUFFLE ON/OFF" e "> REPEAT ..." vêm da AÇÃO do usuário (PlayerController
+        // emite em notices), não da mudança de estado: a restauração da fila/modos ao abrir não vira linha.
         launch { notices.collect { extraLog.addLog(it) } }
     }
     return extraLog
@@ -393,6 +386,8 @@ private fun VolumeRow(volume: VolumeState, onSet: (Float) -> Unit, onMute: () ->
 /** Altura aproximada do bloco SPECTRUM + VOLUME (horizontal) + espaçamento — o quanto o console
  *  cresce para cima ao ser puxado, cobrindo esses dois painéis. */
 private val COVERED_H = 134.dp
+/** M4-4: altura mínima do console recolhido (barra de abas + 2 linhas do CMD.LOG). */
+private val CONSOLE_MIN_H = 96.dp
 
 /**
  * Região inferior do retrato: SPECTRUM + VOLUME ao fundo e o CONSOLE (CMD.LOG/LYRICS) por cima.
@@ -415,7 +410,10 @@ private fun NpConsoleRegionPortrait(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val totalPx = constraints.maxHeight.toFloat()
         val coveredPx = with(density) { COVERED_H.toPx() }.coerceAtMost(totalPx)
-        val collapsedPx = (totalPx - coveredPx).coerceAtLeast(0f)
+        // M4-4: em telas baixas (360x640) o console recolhido ficava com meia linha. Garante ~2
+        // linhas do CMD.LOG + a barra de abas; ele sobrepõe o espectro, como quando expandido.
+        val minPx = with(density) { CONSOLE_MIN_H.toPx() }.coerceAtMost(totalPx)
+        val collapsedPx = (totalPx - coveredPx).coerceAtLeast(minPx)
         val frac = expand.value
         val consoleDp = with(density) { (collapsedPx + frac * coveredPx).toDp() }
         val standingVolume = frac > 0.4f
