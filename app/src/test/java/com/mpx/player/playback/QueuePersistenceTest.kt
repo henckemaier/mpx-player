@@ -227,4 +227,22 @@ class QueuePersistenceTest {
         p.removeMediaItem(2); settle()
         assertEquals(listOf(1L, 3L), sv.finalSnapshot()!!.items.map { it.id })
     }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun `N-1 - pausar grava ja (sem esperar o debounce), para force-stop logo depois`() {
+        val p = newPlayer()
+        val ts = kotlinx.coroutines.test.TestScope()
+        val out = mutableListOf<SavedQueue>()
+        val sv = QueueSaver(p, ts, { 1L }, { out += it }, debounceMs = 60_000)
+        sv.attach()
+        p.setMediaItems((1L..3L).map { item(it, it.toDouble()) })
+        p.prepare(); TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_READY)
+        p.play()
+        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil { p.isPlaying }
+        out.clear()
+        p.pause()
+        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil { ts.runCurrent(); out.isNotEmpty() }
+        assertEquals(listOf(1L, 2L, 3L), out.last().items.map { it.id }) // debounce de 60 s NÃO foi esperado
+        sv.detach()
+    }
 }
