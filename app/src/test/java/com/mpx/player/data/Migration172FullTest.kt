@@ -46,6 +46,22 @@ class Migration172FullTest {
             .getDeclaredField("dataStore\$delegate").apply { isAccessible = true }.get(null)
         val inst = delegate.javaClass.getDeclaredField("INSTANCE").apply { isAccessible = true }
         inst.set(delegate, null)
+        forgetActiveSettingsFile()
+    }
+
+    /**
+     * O DataStore (OkioStorage) guarda num conjunto ESTÁTICO os arquivos com instância ativa e falha
+     * ("There are multiple DataStores active for the same file", OkioStorage.kt:65) se outra for
+     * criada p/ o mesmo arquivo. Outros testes Robolectric do mesmo sandbox (ex.: os que sobem o
+     * PlaybackService/AppContainer) abrem o config_sys pelo singleton e nunca o fecham; com o
+     * singleton zerado acima, a instância antiga não é mais usada, então tiramos o registro dela.
+     * Só teste (o app real tem uma instância por processo).
+     */
+    private fun forgetActiveSettingsFile() {
+        val companion = Class.forName("androidx.datastore.core.okio.OkioStorage").getDeclaredField("Companion").get(null)
+        @Suppress("UNCHECKED_CAST")
+        val active = companion.javaClass.getMethod("getActiveFiles\$datastore_core_okio").invoke(companion) as MutableSet<String>
+        synchronized(active) { active.removeAll { it.endsWith("config_sys.preferences_pb") } }
     }
 
     private val tree = "content://com.android.externalstorage.documents/tree/primary%3ALetras"
