@@ -217,11 +217,13 @@ class Patch172EdgeTest {
         return (0 until n.length).map { (n.item(it) as org.w3c.dom.Element).getAttribute("path") }.toSet()
     }
 
-    @Test fun `E3 backup_rules exclui historico do yt-dlp e os legados`() {
+    @Test fun `E3 backup_rules exclui historico do yt-dlp e nao tem mais os legados`() {
         val root = xml("backup_rules.xml").documentElement
         assertEquals("full-backup-content", root.tagName)
         val ex = excludes(root)
-        assertTrue("ytdlp_archive.txt" in ex); assertTrue("datastore/ds_pairing.preferences_pb" in ex); assertTrue("sync_index.json" in ex)
+        assertTrue("ytdlp_archive.txt" in ex)
+        // 1.8 (M5): exclusoes legadas do desktop-sync removidas de proposito (LegacyDesktopCleanup ainda limpa no start).
+        assertFalse("datastore/ds_pairing.preferences_pb" in ex); assertFalse("sync_index.json" in ex)
     }
 
     @Test fun `E3 data_extraction_rules exclui nas DUAS secoes (nuvem e transferencia)`() {
@@ -232,8 +234,8 @@ class Patch172EdgeTest {
             assertNotNull(sec, el)
             val ex = excludes(el!!)
             assertTrue("$sec sem ytdlp_archive.txt", "ytdlp_archive.txt" in ex)
-            assertTrue("$sec sem ds_pairing", "datastore/ds_pairing.preferences_pb" in ex)
-            assertTrue("$sec sem sync_index", "sync_index.json" in ex)
+            assertFalse("$sec ainda com ds_pairing legado", "datastore/ds_pairing.preferences_pb" in ex)
+            assertFalse("$sec ainda com sync_index legado", "sync_index.json" in ex)
         }
     }
 
