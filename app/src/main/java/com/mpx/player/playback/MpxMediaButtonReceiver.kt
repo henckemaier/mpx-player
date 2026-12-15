@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Parcelable
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaButtonReceiver
@@ -27,16 +29,59 @@ import java.io.File
 @UnstableApi
 open class MpxMediaButtonReceiver : MediaButtonReceiver() {
     override fun shouldStartForegroundService(intent: Intent): Boolean {
+        // 1) Decisão da camada A (inalterada).
+        val start = shouldStartForQueue()
+        // 2) Só se o serviço VAI subir: HEADSETHOOK (79) -> PLAY_PAUSE (85) no PRÓPRIO intent.
+        if (start) normalizeHeadsetHookInPlace(intent)
+        return start
+    }
+
+    private fun shouldStartForQueue(): Boolean {
         // Contexto do processo (MpxApp.onCreate já rodou quando o receiver roda). Sem ele, mantém o
         // padrão do Media3: a camada B no serviço cobre.
         val ctx = MpxApp.appContext ?: return true
         return hasResumableQueueFile(File(ctx.filesDir, QUEUE_FILE))
     }
 
+    /**
+     * EFEITO COLATERAL PROPOSITAL num método "should...": no Media3 1.5.1 o clique único de
+     * HEADSETHOOK (79, botão do fone com fio) com o app fechado é descartado em silêncio
+     * (MediaSessionImpl.applyMediaButtonKeyEvent não tem case 79; só o duplo toque vira NEXT), e o
+     * PLAY_PAUSE (85) faz o mesmo caminho (inclusive o duplo toque = NEXT) mas toca. Por isso a
+     * tecla é regravada como 85 ANTES de chegar ao serviço.
+     *
+     * Feito aqui porque é o ÚNICO ponto sobrescrevível: MediaButtonReceiver.onReceive é FINAL no
+     * Media3 1.5.1 e usa a MESMA referência do intent em setComponent -> shouldStartForegroundService
+     * -> ContextCompat.startForegroundService. Isso DEPENDE DA VERSÃO da biblioteca: ao subir o
+     * Media3, reavaliar (o teste-guarda em HeadsetHookReceiverTest falha se o intent entregue ao
+     * serviço deixar de ser o mesmo objeto ou de carregar o 85). O intent já está desserializado
+     * neste processo: mutá-lo não afeta ninguém fora. Nunca lança; em falha fica o intent original.
+     */
+    private fun normalizeHeadsetHookInPlace(intent: Intent) {
+        runCatching {
+            if (intent.action != Intent.ACTION_MEDIA_BUTTON) return@runCatching
+            @Suppress("DEPRECATION") // getParcelableExtra(String, Class) só existe no API 33+; minSdk 29.
+            val ev = intent.getParcelableExtra<Parcelable>(Intent.EXTRA_KEY_EVENT) as? KeyEvent ?: return@runCatching
+            val normalized = normalizeMediaButtonKey(ev)
+            if (normalized !== ev) intent.putExtra(Intent.EXTRA_KEY_EVENT, normalized)
+        }
+    }
+
     companion object {
         const val QUEUE_FILE = "queue_state.json"
     }
 }
+
+/**
+ * PURA: HEADSETHOOK (79) vira PLAY_PAUSE (85) preservando action, repeatCount, downTime, eventTime,
+ * metaState, deviceId, scanCode, flags e source. Qualquer outro keyCode devolve o MESMO objeto.
+ */
+fun normalizeMediaButtonKey(ev: KeyEvent): KeyEvent =
+    if (ev.keyCode != KeyEvent.KEYCODE_HEADSETHOOK) ev
+    else KeyEvent(
+        ev.downTime, ev.eventTime, ev.action, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, ev.repeatCount,
+        ev.metaState, ev.deviceId, ev.scanCode, ev.flags, ev.source,
+    )
 
 /**
  * Checagem LEVE (o onReceive roda na main thread): arquivo existe, tem tamanho plausível e começa
