@@ -43,7 +43,7 @@ class CrashLogExportFormatSonarTest {
 
     @Test fun `export preserva acentos e simbolos em UTF-8 e mascara segredos na nota`() {
         val log = CrashLog(tmp.newFolder("logs"), clock = { t0 })
-        log.note("PLAY-RESUME", "ação ç → ok token=SEGREDO999")
+        log.note("PLAY-RESUME", "ação ç → ok https://a.b/c?token=SEGREDO999")
         val text = log.export()!!.readBytes().toString(Charsets.UTF_8)
         assertTrue(text.contains("ação"))
         assertTrue(text.contains("→"))
