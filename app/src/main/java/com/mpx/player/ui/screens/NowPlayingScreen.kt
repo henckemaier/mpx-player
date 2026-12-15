@@ -179,7 +179,9 @@ private fun MutableList<String>.addLog(line: String) {
 
 /** Texto da linha "▸ PRÓXIMA: ..." sob o título; null = não mostrar (fila vazia). */
 internal fun nextLineText(ui: PlayerUi): String? = nextLineText(
-    queueSize = ui.queue.size, shuffle = ui.shuffle, repeat = ui.repeat, nextIndex = ui.nextIndex,
+    queueSize = ui.queue.size, shuffle = ui.shuffle, repeat = ui.repeat,
+    // S-M1-3: próxima na volta anexada = 2ª da volta nova (a 1ª é a que está tocando agora).
+    nextIndex = if (ui.nextIndex >= ui.cycleSize) ui.nextIndex - ui.cycleSize + 1 else ui.nextIndex,
     next = ui.queue.getOrNull(ui.nextIndex)?.track?.let { it.title to it.artist },
 )
 
