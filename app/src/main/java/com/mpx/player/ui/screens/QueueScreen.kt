@@ -155,7 +155,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions, undo: UndoUi, playlists: Li
     menu?.let { t ->
         val entry = ui.queue.getOrNull(t.index)
         if (entry == null || entry.id != t.id) menu = null
-        else QueueMenu(t.index, entry, t.index == ui.index, t.index == ui.index + 1, t.kind == QueueKind.NEXT_LAP, playlists, actions) { menu = null }
+        else QueueMenu(t.index, entry, t.index == ui.index, t.index == ui.index + 1, t.index >= ui.cycleSize, playlists, actions) { menu = null }
     }
 }
 
