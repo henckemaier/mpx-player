@@ -75,6 +75,7 @@ import com.mpx.player.ui.screens.QueueActions
 import com.mpx.player.ui.screens.QueueScreen
 import com.mpx.player.ui.screens.SettingsScreen
 import com.mpx.player.ui.theme.LocalLandscape
+import com.mpx.player.ui.theme.LocalUiScale
 import com.mpx.player.ui.theme.Mpx
 import com.mpx.player.ui.theme.MpxTheme
 import kotlinx.coroutines.delay
@@ -160,6 +161,7 @@ private fun MpxRoot(container: AppContainer, settings: UserSettings) {
                   else minOf(1f, maxWidth.value / 362f, maxHeight.value / 760f).coerceAtLeast(0.8f)
           CompositionLocalProvider(
               LocalLandscape provides landscape,
+              LocalUiScale provides k,
               LocalDensity provides Density(base.density * k, base.fontScale),
           ) {
           Column(

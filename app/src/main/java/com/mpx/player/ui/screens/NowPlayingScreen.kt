@@ -387,7 +387,7 @@ private fun VolumeRow(volume: VolumeState, onSet: (Float) -> Unit, onMute: () ->
  *  cresce para cima ao ser puxado, cobrindo esses dois painéis. */
 private val COVERED_H = 134.dp
 /** M4-4: altura mínima do console recolhido (barra de abas + 2 linhas do CMD.LOG). */
-private val CONSOLE_MIN_H = 96.dp
+private val CONSOLE_MIN_H = 116.dp
 
 /**
  * Região inferior do retrato: SPECTRUM + VOLUME ao fundo e o CONSOLE (CMD.LOG/LYRICS) por cima.

@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -187,8 +188,10 @@ private fun MiniPlayer(t: Track, playing: Boolean, a: MiniPlayerActions, onOpenP
 @Composable
 private fun PlayModeButtons(onInOrder: () -> Unit, onShuffled: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextButton("▶ TOCAR", Modifier.weight(1f).height(48.dp), filled = true, onClick = onInOrder)
-        TextButton("⤮ ALEATÓRIO", Modifier.weight(1f).height(48.dp), onClick = onShuffled)
+        // N-2: 48 dp REAIS mesmo com a UI encolhida (paisagem/telas pequenas).
+        val h = Mpx.touchDp(48.dp)
+        TextButton("▶ TOCAR", Modifier.weight(1f).height(h), filled = true, onClick = onInOrder)
+        TextButton("⤮ ALEATÓRIO", Modifier.weight(1f).height(h), onClick = onShuffled)
     }
 }
 
@@ -389,7 +392,8 @@ private fun PlaylistDetail(
         onBack = onBack,
         header = {
             Row(Modifier.fillMaxWidth().frame().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PlaylistCover(pl.photo, pl.name, Modifier.size(92.dp).frame(c.accent).tap(onClick = onEditPhoto))
+                // N-3: a arte não pode vazar sobre o texto ao lado.
+                PlaylistCover(pl.photo, pl.name, Modifier.size(92.dp).clipToBounds().frame(c.accent).tap(onClick = onEditPhoto))
                 Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
                     Txt((if (pl.locked) "♥ " else "") + pl.name.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
                     Txt("${pl.tracks.size} FAIXAS", size = 11.sp, color = c.dim)
