@@ -48,7 +48,7 @@ Limitações desta versão, com correções previstas para a 1.8.1 ou mais adian
 - Algumas telas em paisagem e em telas pequenas ainda não foram ajustadas em detalhe; o restante do app segue como na 1.7.2.
 - No Android 14 (API 34), estourar o limite diário de download em segundo plano (cerca de 6 h) faz o sistema parar o app. O aviso só existe a partir da API 35.
 - Tempo de espera (BUFFERING) pode ficar longo ao pular várias faixas ausentes seguidas, sem indicação visual.
-- Alguns botões em paisagem são menores que o recomendado.
+- Alguns botões em paisagem e em telas pequenas são menores que o recomendado.
 - QUEUE em paisagem com a coluna esquerda vazia.
 - O botão ON/OFF do EQ tem área de toque menor que o recomendado.
 
