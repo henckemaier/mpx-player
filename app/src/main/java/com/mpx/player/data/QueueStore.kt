@@ -26,7 +26,11 @@ class QueueStore(
         withContext(Dispatchers.IO) {
             try {
                 file.parentFile?.mkdirs()
-                tmp.writeText(QueueCodec.toJson(queue), Charsets.UTF_8)
+                // S-M2-3: fsync antes do rename (queda de energia não deixa o arquivo novo vazio).
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(QueueCodec.toJson(queue).toByteArray(Charsets.UTF_8))
+                    out.fd.sync()
+                }
                 try {
                     Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
                 } catch (_: AtomicMoveNotSupportedException) {

@@ -75,7 +75,13 @@ data class RestoredQueue(
     val shuffle: Boolean,
     val repeat: Int,
     val label: String,
-)
+    /** S-M2-2: o arquivo como estava (com as faixas que não foram achadas agora). */
+    val source: SavedQueue? = null,
+    /** S-M2-2: índice em [source] de cada item restaurado. */
+    val keptIdx: IntArray = IntArray(0),
+) {
+    val pruned: Boolean get() = source != null && keptIdx.size < source.items.size
+}
 
 fun restoreQueue(saved: SavedQueue, tracks: Map<Long, QueueTrackInfo>): RestoredQueue? {
     val q = pruneMissing(saved) { it in tracks } ?: return null
@@ -83,7 +89,35 @@ fun restoreQueue(saved: SavedQueue, tracks: Map<Long, QueueTrackInfo>): Restored
         val t = tracks.getValue(e.id)
         trackMediaItem(t.id, t.uri, t.title, t.artist, t.album, t.albumId).withKeys(e.ord, e.lap)
     }
-    return RestoredQueue(items, q.index.coerceIn(0, items.lastIndex), q.positionMs, q.shuffle, q.repeat, q.label)
+    val kept = saved.items.indices.filter { saved.items[it].id in tracks }.toIntArray()
+    return RestoredQueue(items, q.index.coerceIn(0, items.lastIndex), q.positionMs, q.shuffle, q.repeat, q.label, saved, kept)
+}
+
+/**
+ * S-M2-2: enquanto a fila do player é exatamente a restaurada (podada), grava o arquivo ORIGINAL
+ * (com as faixas ausentes - SD desmontado, MediaStore incompleto no boot, permissão) só com
+ * índice/posição/modos atualizados. Na 1ª mudança da fila, vale a fila real. PURO.
+ */
+fun keepMissing(snap: SavedQueue, restored: RestoredQueue): SavedQueue? {
+    val src = restored.source ?: return null
+    if (!restored.pruned) return null
+    val now = snap.items.map { it.id to it.ord }
+    val was = restored.keptIdx.map { src.items[it].id to src.items[it].ord }
+    if (now.size != was.size || now.indices.any { i -> now[i].first != was[i].first || !sameOrd(now[i].second, was[i].second) }) return null
+    return snap.copy(items = src.items, index = restored.keptIdx[snap.index.coerceIn(0, restored.keptIdx.lastIndex)])
+}
+
+private fun sameOrd(a: Double, b: Double) = (a.isNaN() && b.isNaN()) || a == b
+
+/**
+ * S-M2-3: a gravação periódica (só posição) pode ser pulada: mesma fila/índice/modos e a posição
+ * andou menos que [minDeltaMs] desde a última gravação. PURO.
+ */
+fun onlySmallPositionChange(prev: SavedQueue?, next: SavedQueue, minDeltaMs: Long): Boolean {
+    if (prev == null) return false
+    val a = prev.copy(positionMs = 0, savedAt = 0)
+    val b = next.copy(positionMs = 0, savedAt = 0)
+    return a == b && kotlin.math.abs(next.positionMs - prev.positionMs) < minDeltaMs
 }
 
 /**
@@ -97,7 +131,14 @@ class QueueSaver(
     private val save: suspend (SavedQueue) -> Unit,
     private val debounceMs: Long = 500,
     private val periodMs: Long = 10_000,
+    /** S-M2-3: no tique periódico, só grava se a posição andou pelo menos isto. */
+    private val minPositionDeltaMs: Long = 30_000,
 ) : Player.Listener {
+    /** S-M2-2: fila restaurada podada (ver [keepMissing]); null depois da 1ª mudança real. */
+    private var restored: RestoredQueue? = null
+    private var lastSaved: SavedQueue? = null
+
+    fun keepMissingFrom(r: RestoredQueue) { restored = r.takeIf { it.pruned } }
     private var pending: Job? = null
     private var ticker: Job? = null
     /** Desligado enquanto a fila salva é restaurada (não grava o estado vazio/intermediário). */
@@ -119,7 +160,7 @@ class QueueSaver(
         if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
             ticker?.cancel()
             if (player.isPlaying) ticker = scope.launch {
-                while (isActive) { delay(periodMs); saveNow() }
+                while (isActive) { delay(periodMs); saveNow(periodic = true) }
             }
         }
     }
@@ -130,9 +171,13 @@ class QueueSaver(
     }
 
     /** Grava já (ex.: onTaskRemoved/onDestroy). A foto é tirada aqui, na thread do player. */
-    suspend fun saveNow() {
+    suspend fun saveNow(periodic: Boolean = false) {
         if (!enabled) return
         val snap = player.snapshotQueue(now()) ?: return
-        save(snap)
+        if (periodic && onlySmallPositionChange(lastSaved, snap, minPositionDeltaMs)) return
+        lastSaved = snap
+        val r = restored
+        val out = if (r != null) keepMissing(snap, r) ?: snap.also { restored = null } else snap
+        save(out)
     }
 }
