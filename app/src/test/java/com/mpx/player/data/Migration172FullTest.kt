@@ -23,7 +23,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.After
+import org.junit.Rule
 import org.junit.Test
 import org.robolectric.annotation.Config
 import android.app.Application
@@ -44,36 +44,8 @@ import java.io.File
 @Config(application = Application::class)
 class Migration172FullTest {
 
-    /** Ao fim: tira o registro/singleton deste teste (não vaza p/ a próxima classe do mesmo sandbox). */
-    @After fun releaseDataStore() = resetSettingsDataStoreSingleton()
-
-    /**
-     * `Context.dataStore` (preferencesDataStore) é um singleton por processo; no Robolectric o
-     * sandbox é compartilhado entre testes e o singleton ficaria preso ao filesDir do teste anterior.
-     * Zera a instância em cache (por reflexão) para este teste abrir o arquivo recém-montado.
-     */
-    private fun resetSettingsDataStoreSingleton() {
-        val delegate = Class.forName("com.mpx.player.data.SettingsRepositoryKt")
-            .getDeclaredField("dataStore\$delegate").apply { isAccessible = true }.get(null)
-        val inst = delegate.javaClass.getDeclaredField("INSTANCE").apply { isAccessible = true }
-        inst.set(delegate, null)
-        forgetActiveSettingsFile()
-    }
-
-    /**
-     * O DataStore (OkioStorage) guarda num conjunto ESTÁTICO os arquivos com instância ativa e falha
-     * ("There are multiple DataStores active for the same file", OkioStorage.kt:65) se outra for
-     * criada p/ o mesmo arquivo. Outros testes Robolectric do mesmo sandbox (ex.: os que sobem o
-     * PlaybackService/AppContainer) abrem o config_sys pelo singleton e nunca o fecham; com o
-     * singleton zerado acima, a instância antiga não é mais usada, então tiramos o registro dela.
-     * Só teste (o app real tem uma instância por processo).
-     */
-    private fun forgetActiveSettingsFile() {
-        val companion = Class.forName("androidx.datastore.core.okio.OkioStorage").getDeclaredField("Companion").get(null)
-        @Suppress("UNCHECKED_CAST")
-        val active = companion.javaClass.getMethod("getActiveFiles\$datastore_core_okio").invoke(companion) as MutableSet<String>
-        synchronized(active) { active.removeAll { it.endsWith("config_sys.preferences_pb") } }
-    }
+    /** Isola o DataStore real (singleton config_sys) antes e depois de cada teste. */
+    @get:Rule val dataStore = DataStoreSingletonRule()
 
     private val tree = "content://com.android.externalstorage.documents/tree/primary%3ALetras"
     private val levels = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
@@ -159,7 +131,7 @@ class Migration172FullTest {
     @Test fun instalacao172Completa_leIdenticaNa18_eFilaCorrompidaNaoAfetaNada() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val dir = ctx.filesDir
-        resetSettingsDataStoreSingleton()
+        DataStoreSingletonRule.release()
         write172DataStore(dir)
         write172Files(dir)
         val queueFile = File(dir, "queue_state.json")

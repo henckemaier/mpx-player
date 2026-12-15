@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -22,6 +23,9 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class QueueMigration172Test {
+
+    /** Isola o DataStore real (singleton config_sys): este teste usa SettingsRepository(ctx). */
+    @get:Rule val dataStore = DataStoreSingletonRule()
 
     @Test fun instalacao172_semFila_naoTocaNadaDoResto() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
