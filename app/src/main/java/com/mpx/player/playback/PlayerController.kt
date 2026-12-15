@@ -183,7 +183,25 @@ class PlayerController(
         }
     }
 
-    fun play(tracks: List<Track>, startIndex: Int, label: String) {
+    /** Tocar a lista a partir de [startIndex] MANTENDO o shuffle atual (decisão 1; faixa específica). */
+    fun play(tracks: List<Track>, startIndex: Int, label: String) = playWith(tracks, startIndex, label, shuffle = null)
+
+    /** Decisão do usuário (opção A): TOCAR = ordem do álbum/playlist e DESLIGA o shuffle. */
+    fun playInOrder(tracks: List<Track>, label: String) = playWith(tracks, 0, label, shuffle = false)
+
+    /** Opção A: ALEATÓRIO = LIGA o shuffle e embaralha (a 1ª é sorteada, todas as outras depois). */
+    fun playShuffled(tracks: List<Track>, label: String) {
+        if (tracks.isEmpty()) return
+        playWith(tracks, kotlin.random.Random.nextInt(tracks.size), label, shuffle = true)
+    }
+
+    /**
+     * Um comando só (A13: antes de conectar, só o ÚLTIMO comando pendente sobrevive). A ordem
+     * importa: o modo muda ANTES da fila nova, e o QueueEngine aplica a regra de fila nova
+     * (shuffle ligado = escolhida primeiro + resto sorteado). A troca do modo aparece no botão
+     * SHUF e no CMD.LOG pelo estado do player.
+     */
+    private fun playWith(tracks: List<Track>, startIndex: Int, label: String, shuffle: Boolean?) {
         // Só URIs locais: entrada remota antiga (http://... do desktop-sync da 1.7.0) é pulada.
         val (queue, start) = playableQueue(tracks, startIndex) { it.uri.scheme }
         if (queue.isEmpty()) return
@@ -191,27 +209,13 @@ class PlayerController(
         val items = queue.mapIndexed { i, t -> t.toMediaItem().withKeys(i.toDouble(), 0) }
         withController { c ->
             _state.update { it.copy(error = null) }
+            if (shuffle != null) c.shuffleModeEnabled = shuffle
             // A11: o rótulo vive no player (playlistMetadata) p/ ser salvo junto com a fila.
             c.playlistMetadata = labelMetadata(label)
-            // A4 (decisão 1): NÃO desliga mais o shuffle. Com ele ligado, o PlaybackService põe a
-            // faixa escolhida primeiro na ordem embaralhada (todas tocam, mesmo com repeat OFF).
             c.setMediaItems(items, start, 0L)
             c.prepare()
             c.play()
         }
-    }
-
-    /** M4 (corpo PROVISÓRIO até o motor novo): TOCAR = ordem do álbum/playlist, com o shuffle desligado. */
-    fun playInOrder(tracks: List<Track>, label: String) {
-        withController { it.shuffleModeEnabled = false }
-        play(tracks, 0, label)
-    }
-
-    /** M4 (corpo PROVISÓRIO até o motor novo): ALEATÓRIO = liga o shuffle e começa por uma faixa sorteada. */
-    fun playShuffled(tracks: List<Track>, label: String) {
-        if (tracks.isEmpty()) return
-        withController { it.shuffleModeEnabled = true }
-        play(tracks, kotlin.random.Random.nextInt(tracks.size), label)
     }
 
     fun toggle() = withController { c ->

@@ -90,4 +90,47 @@ class QueueViaControllerTest {
             c.release(); session.release(); player.release()
         }
     }
+
+    @Test fun `opcao A - TOCAR desliga o shuffle e toca em ordem, ALEATORIO liga e embaralha`() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val player = TestExoPlayerBuilder(ctx).setClock(FakeClock(true)).setMediaSourceFactory(FakeMediaSourceFactory()).build()
+        val engine = QueueEngine(player).also { it.attach() }
+        val session = MediaSession.Builder(ctx, player).setId("a").setCallback(object : MediaSession.Callback {
+            override fun onSetMediaItems(
+                mediaSession: MediaSession, controller: MediaSession.ControllerInfo,
+                mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long,
+            ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                engine.newPlaylistPending = true
+                return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
+            }
+            override fun onAddMediaItems(
+                mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
+            ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(resolveLocalUris(mediaItems))
+        }).build()
+        val c = MediaController.Builder(ctx, session.token).buildAsync().await()
+        fun ids() = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+        try {
+            // Mesmo bloco que PlayerController.playWith: modo ANTES da fila nova.
+            c.shuffleModeEnabled = true
+            c.setMediaItems((1..6).map { item(it, it - 1.0) }, 0, 0); c.prepare(); c.play(); idle()
+            // TOCAR (shuffle estava ligado):
+            c.shuffleModeEnabled = false
+            c.setMediaItems((1..6).map { item(it, it - 1.0) }, 0, 0); c.prepare(); c.play(); idle()
+            assertEquals(false, player.shuffleModeEnabled)
+            assertEquals((1..6).map { "$it" }, ids())
+            assertEquals("1", player.currentMediaItem!!.mediaId)
+            // ALEATÓRIO (shuffle estava desligado), começando pela sorteada (aqui a 4):
+            c.shuffleModeEnabled = true
+            c.setMediaItems((1..6).map { item(it, it - 1.0) }, 3, 0); c.prepare(); c.play(); idle()
+            assertEquals(true, player.shuffleModeEnabled)
+            assertEquals(0, player.currentMediaItemIndex)
+            assertEquals("4", player.currentMediaItem!!.mediaId)
+            assertEquals((1..6).map { "$it" }.toSet(), ids().toSet())
+            // Desligar depois devolve a ordem do álbum.
+            c.shuffleModeEnabled = false; idle()
+            assertEquals((1..6).map { "$it" }, ids())
+        } finally {
+            c.release(); session.release(); player.release()
+        }
+    }
 }
