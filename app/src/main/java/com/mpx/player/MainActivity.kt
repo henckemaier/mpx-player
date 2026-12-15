@@ -284,6 +284,7 @@ private fun MainContent(
             val libVm = mpxViewModel { LibraryViewModel(it) }
             val libUi by libVm.ui.collectAsStateWithLifecycle()
             val position = playerVm.position.collectAsStateWithLifecycle()
+            val hasSavedQueue by playerVm.hasSavedQueue.collectAsStateWithLifecycle()
             QueueScreen(
             player,
             QueueActions(
@@ -292,7 +293,7 @@ private fun MainContent(
                 clear = playerVm::clearQueue,
                 play = { playerVm.play(); onTab(Tab.PLAY) },
                 openLibrary = { onTab(Tab.LIB) },
-                resume = playerVm::resumeLastQueue,
+                resume = if (hasSavedQueue) playerVm::resumeLastQueue else null,
                 remove = playerVm::removeAt,
                 move = playerVm::move,
                 moveToNext = playerVm::moveToNext,

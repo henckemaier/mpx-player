@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
@@ -99,9 +101,14 @@ fun LibraryScreen(
     // Voltar com um álbum aberto fecha o detalhe do álbum.
     BackHandler(enabled = ui.filter == LibFilter.ALBUNS && ui.openedAlbum != null) { vm.closeAlbum() }
 
+    // M4-1: em paisagem, com um detalhe (álbum/playlist) aberto, busca e filtros saem para a lista caber.
+    val detailOpen = (ui.filter == LibFilter.ALBUNS && ui.openedAlbum != null) ||
+        (ui.filter == LibFilter.PLAYLISTS && ui.opened != null)
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SearchRow(ui, vm)
-        FilterRow(ui.filter, vm::setFilter)
+        if (!(Mpx.landscape && detailOpen)) {
+            SearchRow(ui, vm)
+            FilterRow(ui.filter, vm::setFilter)
+        }
 
         Box(Modifier.weight(1f)) {
             when {
@@ -195,6 +202,41 @@ private fun PlayModeButtons(onInOrder: () -> Unit, onShuffled: () -> Unit) {
     }
 }
 
+/**
+ * Moldura dos detalhes de álbum e playlist. Retrato: VOLTAR, cabeçalho, botões e a lista embaixo
+ * (proto 6). Paisagem (M4-1): cabeçalho e botões numa coluna rolável à esquerda e a lista à direita,
+ * para a lista nunca sumir e os botões manterem 48 dp.
+ */
+@Composable
+private fun DetailScaffold(
+    onBack: () -> Unit,
+    header: @Composable () -> Unit,
+    buttons: (@Composable () -> Unit)?,
+    list: @Composable (Modifier) -> Unit,
+) {
+    val back = @Composable { TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack) }
+    if (Mpx.landscape) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.weight(0.42f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                back()
+                header()
+                buttons?.invoke()
+            }
+            list(Modifier.weight(0.58f).fillMaxHeight())
+        }
+    } else {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            back()
+            header()
+            buttons?.invoke()
+            list(Modifier.weight(1f).fillMaxWidth())
+        }
+    }
+}
+
 /** Detalhe do álbum (LIB > ÁLBUNS): cabeçalho, TOCAR/ALEATÓRIO e a lista numerada de faixas. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -208,20 +250,23 @@ private fun AlbumDetail(
     onLong: (Track) -> Unit,
 ) {
     val c = Mpx.colors
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().frame().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Cover(a.tracks.firstOrNull(), Modifier.size(92.dp).frame(c.accent))
-            Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
-                Txt(a.title.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
-                Column {
-                    Txt(albumSubtitle(a.artist, albumYear(a.tracks)), size = 11.sp, color = c.dim, lineHeight = 16.sp)
-                    Txt(albumMeta(a.tracks.size, a.durationMs), size = 11.sp, color = c.dim, lineHeight = 16.sp)
+    DetailScaffold(
+        onBack = onBack,
+        header = {
+            Row(Modifier.fillMaxWidth().frame().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Cover(a.tracks.firstOrNull(), Modifier.size(92.dp).frame(c.accent))
+                Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+                    Txt(a.title.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
+                    Column {
+                        Txt(albumSubtitle(a.artist, albumYear(a.tracks)), size = 11.sp, color = c.dim, lineHeight = 16.sp)
+                        Txt(albumMeta(a.tracks.size, a.durationMs), size = 11.sp, color = c.dim, lineHeight = 16.sp)
+                    }
                 }
-                TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack)
             }
-        }
-        PlayModeButtons(onPlayInOrder, onPlayShuffled)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().frame()) {
+        },
+        buttons = { PlayModeButtons(onPlayInOrder, onPlayShuffled) },
+    ) { listModifier ->
+        LazyColumn(listModifier.frame()) {
             itemsIndexed(a.tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
                 val playing = t.id == playingId
                 val fg = if (playing) c.onAccent else c.accent
@@ -350,20 +395,23 @@ private fun PlaylistDetail(
     onEditPhoto: () -> Unit,
 ) {
     val c = Mpx.colors
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth().frame().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PlaylistCover(pl.photo, pl.name, Modifier.size(92.dp).frame(c.accent).tap(onClick = onEditPhoto))
-            Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
-                Txt((if (pl.locked) "♥ " else "") + pl.name.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
-                Txt("${pl.tracks.size} FAIXAS", size = 11.sp, color = c.dim)
-                TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack)
+    DetailScaffold(
+        onBack = onBack,
+        header = {
+            Row(Modifier.fillMaxWidth().frame().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlaylistCover(pl.photo, pl.name, Modifier.size(92.dp).frame(c.accent).tap(onClick = onEditPhoto))
+                Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+                    Txt((if (pl.locked) "♥ " else "") + pl.name.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
+                    Txt("${pl.tracks.size} FAIXAS", size = 11.sp, color = c.dim)
+                }
             }
-        }
-        if (pl.tracks.isNotEmpty()) PlayModeButtons(onPlayInOrder, onPlayShuffled)
+        },
+        buttons = if (pl.tracks.isNotEmpty()) ({ PlayModeButtons(onPlayInOrder, onPlayShuffled) }) else null,
+    ) { listModifier ->
         if (pl.tracks.isEmpty()) {
-            Txt("> PLAYLIST VAZIA. USE O TOQUE LONGO EM FAIXAS PARA ADICIONAR.", size = 11.sp, color = c.dim, maxLines = 3)
+            Txt("> PLAYLIST VAZIA. USE O TOQUE LONGO EM FAIXAS PARA ADICIONAR.", listModifier, size = 11.sp, color = c.dim, maxLines = 3)
         } else {
-            LazyColumn(Modifier.weight(1f).fillMaxWidth().frame()) {
+            LazyColumn(listModifier.frame()) {
                 itemsIndexed(pl.tracks, key = { _, t -> t.key }) { i, t ->
                     TrackRow(
                         t, t.id == playingId, favorite = false,

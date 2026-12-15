@@ -133,6 +133,11 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
     /** [ui] com a posição ao vivo: só para quem desenha o tempo (NOW PLAYING). */
     val live: StateFlow<PlayerUi> = combine(ui, position) { u, pos -> u.copy(positionMs = pos) }.state(this, PlayerUi())
 
+    /** M4-3: existe fila salva válida (p/ mostrar RETOMAR ÚLTIMA FILA só quando faz sentido). */
+    val hasSavedQueue: StateFlow<Boolean> = player.state.map { it.queue.isEmpty() }.distinctUntilChanged()
+        .map { empty -> empty && runCatching { app.queueStore.load() != null }.getOrDefault(false) }
+        .state(this, false)
+
     private val currentTrack = ui.map { it.current }.distinctUntilChanged { a, b -> a?.id == b?.id }
 
     val lyrics: StateFlow<List<LyricLine>> = combine(
