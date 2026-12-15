@@ -20,7 +20,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -231,8 +230,7 @@ class QueueEngineSonarTest {
 
     // BUG S-M1-1 (QueueEngine.kt, rekeyAround/shuffleNewPlaylist): a atual NAO e substituida, entao fica com chave NaN
     // enquanto a 1a entrada ganha eff=-1.0; effectiveOrds da -1.0 a atual (1a da lista) e originalOrder deduplica por chave:
-    // uma faixa SOME ao desligar o shuffle. Tire o @Ignore para reproduzir (esperado [1..7], obtido [4,2,3,5,6,7]).
-    @Ignore("BUG S-M1-1: fila sem chave ord + shuffle desde o inicio perde faixa ao desligar")
+    // uma faixa sumia ao desligar o shuffle (corrigido: ensureKeys + chave guardada da atual).
     @Test fun `fila externa (sem chave) com shuffle ligado desde o inicio - fila nova poe a escolhida primeiro e desligar restaura`() {
         player.shuffleModeEnabled = true; settle()
         load(7, start = 3, keyed = false)
@@ -297,7 +295,6 @@ class QueueEngineSonarTest {
     // BUG S-M1-2 (QueueEngine.kt:onShuffleModeEnabledChanged/shuffleOn): on-off-on no mesmo ciclo do looper dispara shuffleOn DUAS
     // vezes (as duas reacoes veem shuffle=true); a 2a renumera as chaves pela ordem FISICA ja sorteada e a ordem original se perde:
     // desligar depois restaura a ordem sorteada (esperado [1..9], obtido [1,2,3,9,6,7,8,5,4]).
-    @Ignore("BUG S-M1-2: shuffleOn duplo (on-off-on antes das reacoes) destroi as chaves da ordem original")
     @Test fun `ligar e desligar antes das reacoes rodarem - vale so o estado final`() {
         load(9)
         next(); next()
@@ -366,7 +363,7 @@ class QueueEngineSonarTest {
 
     // ---------------------------------------------------------------- 7. PlayerUi com a volta anexada (achado)
 
-    @Test fun `CARACTERIZACAO - com REPEAT ALL e shuffle a lista do player passa de n para 2n-1 ao entrar na ultima (TRK, FILES, TOTAL e RESTANTE contam a volta anexada)`() {
+    @Test fun `S-M1-3 - com REPEAT ALL e shuffle a volta anexada nao conta em TRK, FILES, TOTAL e RESTANTE`() {
         val n = 6
         load(n)
         player.repeatMode = Player.REPEAT_MODE_ALL; settle()
@@ -384,10 +381,19 @@ class QueueEngineSonarTest {
         }
         val ui = buildPlayerUi(
             com.mpx.player.playback.PlayerState(queue = queue, index = player.currentMediaItemIndex, isPlaying = true,
-                shuffle = true, repeat = com.mpx.player.playback.RepeatMode.ALL),
+                shuffle = true, repeat = com.mpx.player.playback.RepeatMode.ALL,
+                cycleEnd = cycleEndOf(List(player.mediaItemCount) { player.getMediaItemAt(it).lap() }, player.currentMediaItemIndex)),
         ) { tr(it) }
-        // Fila inteira tem 6 faixas distintas, mas a UI conta 11 (TOTAL 33:00 em vez de 18:00).
+        // A lista do player tem 11 (volta anexada), mas a UI conta só o ciclo: 6 faixas, TOTAL 18:00.
         assertEquals(2 * n - 1, ui.queue.size)
-        assertEquals(11 * 180_000L, ui.totalMs)
+        assertEquals(n, ui.cycleSize)
+        assertEquals(n, ui.index + 1) // TRK 06/06
+        assertEquals(6 * 180_000L, ui.totalMs)
+        assertEquals(180_000L, ui.remainingMs) // só a atual (posição 0)
+        // Ao virar a volta: histórico podado, ciclo continua com n (a última tocada + n-1 novas).
+        next()
+        val laps2 = List(player.mediaItemCount) { player.getMediaItemAt(it).lap() }
+        assertEquals(n, cycleEndOf(laps2, player.currentMediaItemIndex))
+        assertEquals(1, player.currentMediaItemIndex) // TRK 02/06
     }
 }

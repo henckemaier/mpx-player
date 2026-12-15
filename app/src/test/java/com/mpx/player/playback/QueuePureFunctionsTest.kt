@@ -50,9 +50,13 @@ class QueuePureFunctionsTest {
     @Test fun `NEXT na ultima com repeat OFF avisa FIM DA FILA`() =
         assertTrue(shouldAnnounceEndOfQueue(10, hasNext = false))
 
-    @Test fun `com proxima nao avisa`() {
-        for (r in listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL))
-            assertFalse(shouldAnnounceEndOfQueue(10, hasNext = true))
+    @Test fun `com proxima nao avisa (qualquer tamanho de fila)`() {
+        for (n in listOf(1, 2, 10, 1000)) assertFalse(shouldAnnounceEndOfQueue(n, hasNext = true))
+    }
+
+    @Test fun `REPEAT ONE e OFF na ultima avisam igual (B4) - o repeat nao entra mais na regra`() {
+        assertTrue(shouldAnnounceEndOfQueue(5, hasNext = false))
+        assertFalse(shouldAnnounceEndOfQueue(5, hasNext = true))
     }
 
     @Test fun `fila vazia nao avisa`() {

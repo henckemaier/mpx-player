@@ -67,7 +67,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions) {
                 QueueButtons(ui, actions)
             }
             Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                InvertedBar("> DIR /QUEUE", "${ui.queue.size} FILES", glow = false)
+                InvertedBar("> DIR /QUEUE", "${ui.cycleSize} FILES", glow = false)
                 QueueColumnHeaders()
                 QueueList(Modifier.weight(1f), ui, listState, actions)
             }
@@ -75,7 +75,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions) {
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             QueueHeaderCompact(ui)
-            InvertedBar("> DIR /QUEUE", "${ui.queue.size} FILES", glow = false)
+            InvertedBar("> DIR /QUEUE", "${ui.cycleSize} FILES", glow = false)
             QueueColumnHeaders()
             QueueList(Modifier.weight(1f), ui, listState, actions)
             QueueTotals(ui)
@@ -95,7 +95,7 @@ private fun QueueHeader(ui: PlayerUi) {
             Column {
                 Txt(t?.artist?.uppercase() ?: "---", size = 11.sp, color = c.dim, lineHeight = 16.sp)
                 Txt(
-                    "${ui.queue.size} TRK · ${formatTime(ui.totalMs)} · ${t?.format ?: "---"}",
+                    "${ui.cycleSize} TRK · ${formatTime(ui.totalMs)} · ${t?.format ?: "---"}",
                     size = 11.sp, color = c.dim, lineHeight = 16.sp,
                 )
             }
@@ -110,7 +110,7 @@ private fun QueueHeaderCompact(ui: PlayerUi) {
     val c = Mpx.colors
     Column(Modifier.fillMaxWidth().frame().padding(horizontal = 10.dp, vertical = 8.dp)) {
         Txt("AGORA: ${ui.current?.title?.uppercase() ?: "---"}", size = 12.sp, lineHeight = 17.sp)
-        Txt("FILA: ${ui.queue.size} FAIXAS · ${formatTime(ui.totalMs)}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
+        Txt("FILA: ${ui.cycleSize} FAIXAS · ${formatTime(ui.totalMs)}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
         Txt("ORIGEM: ${ui.sourceLabel.ifEmpty { "/queue.m3u" }}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
     }
 }
@@ -176,7 +176,11 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
                 Txt(if (tr == null) "--:--" else formatTime(tr.durationMs), Modifier.width(52.dp), size = 12.sp, color = fg, align = TextAlign.End)
             }
             DashedDivider()
-            if (cur && i < ui.queue.lastIndex) {
+            // S-M1-3: a volta seguinte (REPEAT ALL + shuffle) já sorteada aparece separada.
+            if (i == ui.cycleSize - 1 && ui.cycleSize < ui.queue.size) {
+                Txt("── PRÓXIMA VOLTA ──", Modifier.fillMaxWidth().padding(vertical = 4.dp), size = 10.sp, color = c.dim, align = TextAlign.Center)
+            }
+            if (cur && i < ui.cycleSize - 1) {
                 Txt("── A SEGUIR ──", Modifier.fillMaxWidth().padding(vertical = 4.dp), size = 10.sp, color = c.dim, align = TextAlign.Center)
             }
         }
