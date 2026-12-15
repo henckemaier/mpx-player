@@ -6,6 +6,8 @@ package com.mpx.player.data
  * - o núcleo é comparado numericamente campo a campo (1.10 > 1.9; 1.7 == 1.7.0);
  * - pre-release ("-rc1", "-beta") é MENOR que a mesma versão final; entre pre-releases compara
  *   token a token (números como número, texto como texto; número < texto);
+ * - sufixo "-hotfix"/"-hotfixN" (também "-patch"/"-hf") NÃO é pre-release: é pós-release, MAIOR que a
+ *   final (1.7.1-hotfix > 1.7.1) e crescente com o número (hotfix2 > hotfix1), mas menor que 1.7.2;
  * - o qualificador "qa" (builds de QA, versionName "1.7.0-qa") NÃO é pre-release: equivale à final.
  */
 object VersionCompare {
@@ -20,6 +22,7 @@ object VersionCompare {
             val y = pb.core.getOrElse(i) { 0L }
             if (x != y) return x.compareTo(y)
         }
+        if (pa.post != pb.post) return pa.post.compareTo(pb.post)
         return when {
             pa.pre.isEmpty() && pb.pre.isEmpty() -> 0
             pa.pre.isEmpty() -> 1 // final > pre-release
@@ -28,7 +31,7 @@ object VersionCompare {
         }
     }
 
-    private class Parsed(val core: List<Long>, val pre: List<String>)
+    private class Parsed(val core: List<Long>, val pre: List<String>, val post: Long = 0L)
 
     private fun parse(raw: String): Parsed {
         var s = raw.trim().removePrefix("v").removePrefix("V").trim()
@@ -37,6 +40,9 @@ object VersionCompare {
         val pre = s.substringAfter('-', "")
         val nums = core.split('.', ' ', '_').mapNotNull { seg -> seg.takeWhile(Char::isDigit).toLongOrNull() }
         val tokens = TOKEN.findAll(pre.lowercase()).map { it.value }.toList()
+        if (tokens.firstOrNull() in POST_TAGS) {
+            return Parsed(nums, emptyList(), post = tokens.getOrNull(1)?.toLongOrNull() ?: 1L)
+        }
         return Parsed(nums, if (tokens == listOf("qa")) emptyList() else tokens)
     }
 
@@ -57,5 +63,6 @@ object VersionCompare {
         return a.size.compareTo(b.size)
     }
 
+    private val POST_TAGS = setOf("hotfix", "patch", "hf")
     private val TOKEN = Regex("""\d+|[a-z]+""")
 }
