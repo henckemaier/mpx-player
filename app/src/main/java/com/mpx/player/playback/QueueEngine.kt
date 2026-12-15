@@ -219,7 +219,8 @@ class QueueEngine(
             if (src.isNotEmpty()) {
                 val eff = effectiveOrds(ords)
                 val lap = laps[cur] + 1
-                player.addMediaItems(n, src.map { player.getMediaItemAt(it).withKeys(eff[it], lap) })
+                // M3-9: as cópias da volta não levam a marca de edição (DESFAZER só da original).
+                player.addMediaItems(n, src.map { player.getMediaItemAt(it).withKeys(eff[it], lap).withoutEditTag() })
             }
         }
     }
@@ -231,6 +232,14 @@ fun MediaItem.ord(): Double = mediaMetadata.extras?.takeIf { it.containsKey(Queu
     ?.getDouble(QueueKeys.ORD) ?: Double.NaN
 
 fun MediaItem.lap(): Int = mediaMetadata.extras?.getInt(QueueKeys.LAP, 0) ?: 0
+
+/** Cópia sem a marca de edição (QueueKeys.EDIT). */
+fun MediaItem.withoutEditTag(): MediaItem {
+    val ex = mediaMetadata.extras ?: return this
+    if (!ex.containsKey(QueueKeys.EDIT)) return this
+    val extras = Bundle(ex).apply { remove(QueueKeys.EDIT) }
+    return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
 
 /** Cópia com as chaves de fila; preserva os outros extras (ex.: albumId) e a URI. */
 fun MediaItem.withKeys(ord: Double, lap: Int): MediaItem {

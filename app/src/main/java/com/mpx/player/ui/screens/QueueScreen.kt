@@ -588,7 +588,8 @@ private fun QueueButtons(ui: PlayerUi, actions: QueueActions) {
             confirming = false
         }
     }
-    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Lupa (M3): REEMBARALHAR/CLEAR/PLAY com 48 dp REAIS em paisagem/telas pequenas.
+    Row(Modifier.fillMaxWidth().height(Mpx.touchDp(48.dp)), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val m = Modifier.weight(1f).fillMaxHeight()
         // A7: um shuffle só (o do player). Aqui só REEMBARALHAR, e só com ele ligado.
         if (ui.shuffle) TextButton("REEMBARALHAR", m, onClick = actions.shuffle)

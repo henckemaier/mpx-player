@@ -132,7 +132,7 @@ private fun TrackMenuDialog(
         DashedDivider()
         if (!showPlaylists) {
             MenuItem("TOCAR A SEGUIR") { onPlayNext() }
-            MenuItem("ADICIONAR A FILA") { onAddToQueue() }
+            MenuItem("ADICIONAR À FILA") { onAddToQueue() }
             MenuItem("ADICIONAR A PLAYLIST") { showPlaylists = true }
             MenuItem("EDITAR") { onEdit() }
             MenuItem(if (confirmDelete) "CONFIRMAR EXCLUSÃO?" else "EXCLUIR", danger = confirmDelete) {
@@ -173,7 +173,7 @@ private fun TracksMenuDialog(
         Txt("%02d TRK".format(count), size = 11.sp, color = Mpx.colors.dim)
         DashedDivider()
         MenuItem("TOCAR A SEGUIR") { onPlayNext() }
-        MenuItem("ADICIONAR A FILA") { onAddToQueue() }
+        MenuItem("ADICIONAR À FILA") { onAddToQueue() }
         DashedDivider()
         MenuItem("[ FECHAR ]", onClick = onDismiss)
     }

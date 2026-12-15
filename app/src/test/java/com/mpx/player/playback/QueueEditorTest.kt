@@ -235,4 +235,48 @@ class QueueEditorTest {
         assertEquals((1..6).toList(), ids())
         assertEquals(4, cur())
     }
+
+    /** Toca até entrar na última do ciclo (REPEAT ALL + shuffle): a volta seguinte é anexada. */
+    private fun toLastOfLap(n: Int) {
+        player.repeatMode = Player.REPEAT_MODE_ALL; settle()
+        player.shuffleModeEnabled = true; settle()
+        repeat(n - 1) {
+            player.play(); waitDiscontinuity(player, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+            player.pause(); settle()
+        }
+    }
+
+    @Test fun `M3-8 - renumerar com a volta anexada presente nao duplica faixa ao desligar o shuffle`() {
+        load(5)
+        toLastOfLap(5)
+        assertEquals(9, player.mediaItemCount) // ciclo 5 + 4 anexadas
+        repeat(30) { ed.playNext(listOf(item(200 + it))); settle() } // força a renumeração
+        player.repeatMode = Player.REPEAT_MODE_OFF; settle() // tira a volta anexada
+        player.shuffleModeEnabled = false; settle()
+        assertEquals(35, player.mediaItemCount)
+        assertEquals(35, ids().toSet().size)
+    }
+
+    @Test fun `M3-9 - DESFAZER de TOCAR A SEGUIR nao remove copias de outra volta`() {
+        load(5)
+        player.repeatMode = Player.REPEAT_MODE_ALL; settle()
+        player.shuffleModeEnabled = true; settle()
+        val e = ed.playNext(listOf(item(300)))!!; settle()
+        // A faixa inserida entra na volta; ao chegar na última, a volta seguinte é anexada e pode
+        // conter uma cópia dela (sem a marca da edição).
+        repeat(5) {
+            player.play(); waitDiscontinuity(player, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+            player.pause(); settle()
+        }
+        val copiesBefore = ids().count { it == 300 }
+        e.undo!!(); settle()
+        val copiesAfter = ids().count { it == 300 }
+        assertTrue("antes=$copiesBefore depois=$copiesAfter", copiesAfter >= copiesBefore - 1)
+        for (i in 0 until player.mediaItemCount) {
+            val m = player.getMediaItemAt(i)
+            if (m.lap() > player.getMediaItemAt(player.currentMediaItemIndex).lap()) {
+                assertTrue(m.mediaMetadata.extras?.containsKey(QueueKeys.EDIT) != true)
+            }
+        }
+    }
 }

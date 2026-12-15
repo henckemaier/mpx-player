@@ -15,6 +15,8 @@ import kotlin.random.Random
 object QueueKeys {
     const val ORD = "mpx.ord"
     const val LAP = "mpx.lap"
+    /** Marca da edição (DESFAZER de TOCAR A SEGUIR/ADICIONAR). Não vai para as cópias da volta. */
+    const val EDIT = "mpx.edit"
 }
 
 /**

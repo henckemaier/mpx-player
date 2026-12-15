@@ -40,7 +40,7 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
         val keyed = items.mapIndexed { j, m -> m.withKeys(keys[j], lap).withEditTag(tag) }
         p.addMediaItems(cur + 1, keyed)
         val text = if (items.size == 1) "> TOCA A SEGUIR: ${title(items[0])}" else "> TOCAM A SEGUIR: ${items.size} FAIXAS"
-        return Edit(text) { removeTagged(tag) }
+        return Edit(text) { removeTagged(tag, lap) }
     }
 
     /** ADICIONAR À FILA: fim do ciclo atual (antes da próxima volta anexada, se houver). */
@@ -55,7 +55,7 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
         val at = cycleEndOf(laps(), cur)
         p.addMediaItems(at, keyed)
         val text = if (items.size == 1) "> ADICIONADA À FILA (POS %02d)".format(at + 1) else "> ADICIONADAS À FILA: ${items.size} FAIXAS"
-        return Edit(text) { removeTagged(tag) }
+        return Edit(text) { removeTagged(tag, lap) }
     }
 
     /** Fila vazia: as faixas viram a fila (sem tocar sozinho). */
@@ -72,11 +72,13 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
      * desligar o shuffle renumera as chaves, mas a marca sobrevive (os extras são copiados). Tira as
      * entradas marcadas que ainda estão na fila (exceto a atual). false = nada encontrado.
      */
-    private fun removeTagged(tag: Long): Boolean {
+    private fun removeTagged(tag: Long, lap: Int): Boolean {
         var removed = 0
         for (i in p.mediaItemCount - 1 downTo 0) {
             if (i == p.currentMediaItemIndex) continue
-            if (p.getMediaItemAt(i).editTag() == tag) { p.removeMediaItem(i); removed++ }
+            val m = p.getMediaItemAt(i)
+            // M3-9: só entradas da volta em que foram inseridas (nunca cópias de outra volta).
+            if (m.editTag() == tag && m.lap() == lap) { p.removeMediaItem(i); removed++ }
         }
         return removed > 0
     }
@@ -208,8 +210,10 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
         if (cur !in 0 until n) return
         val eff = effectiveOrds(ords())
         val c = eff[cur]
-        val byOrd = (0 until n).sortedWith(compareBy<Int>({ eff[it] }, { it }))
-        val rank = IntArray(n).also { r -> byOrd.forEachIndexed { pos, i -> r[i] = pos } }
+        // M3-8: rank por VALOR de chave distinta (não por índice): as cópias da volta anexada têm a
+        // mesma chave do original e continuam iguais depois (o desligar do shuffle deduplica por chave).
+        val distinct = eff.distinct().sorted()
+        val rank = IntArray(n) { distinct.binarySearch(eff[it]) }
         val curRank = rank[cur]
         fun keyed(i: Int) = p.getMediaItemAt(i).let { it.withKeys(c + (rank[i] - curRank), it.lap()) }
         val after = (cur + 1 until n).map { keyed(it) }
@@ -220,7 +224,7 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
 
     private companion object {
         const val MIN_GAP = 1e-6
-        const val EDIT_TAG = "mpx.edit"
+        const val EDIT_TAG = QueueKeys.EDIT
     }
 
     private fun MediaItem.withEditTag(tag: Long): MediaItem {
