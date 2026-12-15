@@ -1,13 +1,10 @@
 package com.mpx.player.ui.screens
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -199,6 +199,9 @@ private class DragState {
     var fingerDy by mutableFloatStateOf(0f)
     var fingerY by mutableFloatStateOf(0f)
     var scrolled by mutableFloatStateOf(0f)
+    /** Deslize para remover em curso: chave da linha e deslocamento (<= 0). Lido só na camada gráfica da linha. */
+    var swipeKey by mutableStateOf<String?>(null)
+    var swipeDx by mutableFloatStateOf(0f)
     var rowPx = 1f
     var range: IntRange = IntRange.EMPTY
 
@@ -238,6 +241,11 @@ private fun QueueList(
     val uiNow = rememberUpdatedState(ui)
     val keysNow = rememberUpdatedState(keys)
     val moveNow = rememberUpdatedState(actions.move)
+    val removeNow = rememberUpdatedState(actions.remove)
+    val scope = rememberCoroutineScope()
+    val grip = rememberVectorPainter(MpxIcons.Grip)
+    val close = rememberVectorPainter(MpxIcons.Close)
+    val tint = remember(c.accent) { ColorFilter.tint(c.accent) }
 
     // Rolagem automática enquanto a alça está perto da borda da lista.
     LaunchedEffect(drag.active) {
@@ -260,13 +268,16 @@ private fun QueueList(
             .fillMaxWidth()
             .frame()
             .onSizeChanged { viewportH = it.height }
-            // Arraste pela alça ⠿ tratado aqui, no contêiner (passe Initial), porque a linha pode sair da
-            // composição ao rolar durante o arraste; o que se vê arrastando é uma cópia desenhada por cima.
+            // Arraste pela alça ⠿ e deslize para remover tratados AQUI, num só detector do contêiner (passe
+            // Initial): as linhas não carregam detectores próprios. A linha pode sair da composição ao rolar
+            // durante o arraste, então o que se vê arrastando é uma cópia desenhada por cima.
             .pointerInput(Unit) {
+                val handle = 48.dp.toPx()
+                val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val handle = 48.dp.toPx()
-                    if (down.position.x < size.width - 2 * handle || down.position.x > size.width - handle) return@awaitEachGesture
+                    val w = size.width.toFloat()
+                    if (down.position.x > w - handle) return@awaitEachGesture // [×]: toque normal
                     val info = listState.layoutInfo.visibleItemsInfo
                         .firstOrNull { down.position.y >= it.offset && down.position.y < it.offset + it.size }
                         ?: return@awaitEachGesture
@@ -274,32 +285,76 @@ private fun QueueList(
                     val u = uiNow.value
                     val range = dragRange(row.index, u.index, u.queue.size, u.cycleSize)
                     if (range.isEmpty()) return@awaitEachGesture
-                    down.consume()
-                    drag.begin(row.index, queueRowKey(row, keysNow.value), info.offset.toFloat(), down.position.y, range, rowPx)
-                    var commit = false
-                    try {
-                        while (true) {
-                            val ev = awaitPointerEvent(PointerEventPass.Initial)
-                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            drag.fingerDy += ch.position.y - ch.previousPosition.y
-                            drag.fingerY = ch.position.y
-                            ch.consume()
-                            if (!ch.pressed) {
-                                commit = true
-                                break
+                    val key = queueRowKey(row, keysNow.value)
+                    if (down.position.x >= w - 2 * handle) {
+                        // ---- alça: arrastar
+                        down.consume()
+                        drag.begin(row.index, key, info.offset.toFloat(), down.position.y, range, rowPx)
+                        var commit = false
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                drag.fingerDy += ch.position.y - ch.previousPosition.y
+                                drag.fingerY = ch.position.y
+                                ch.consume()
+                                if (!ch.pressed) {
+                                    commit = true
+                                    break
+                                }
+                            }
+                        } finally {
+                            val from = drag.from
+                            val to = drag.target
+                            drag.end()
+                            if (commit && to >= 0 && to != from) moveNow.value(from, to)
+                        }
+                    } else {
+                        // ---- corpo da linha: deslizar para a esquerda remove; vertical deixa a lista rolar
+                        var dx = 0f
+                        var dy = 0f
+                        var started = false
+                        var commit = false
+                        try {
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) {
+                                    commit = started
+                                    break
+                                }
+                                dx += ch.position.x - ch.previousPosition.x
+                                dy += ch.position.y - ch.previousPosition.y
+                                if (!started) {
+                                    if (kotlin.math.abs(dy) > slop && kotlin.math.abs(dy) > kotlin.math.abs(dx)) break
+                                    if (dx < -slop && kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                                        started = true
+                                        drag.swipeKey = key
+                                    }
+                                }
+                                if (started) {
+                                    drag.swipeDx = dx.coerceIn(-w, 0f)
+                                    ch.consume()
+                                }
+                            }
+                        } finally {
+                            if (started && commit && drag.swipeDx < -w * 0.4f) {
+                                drag.swipeDx = -w
+                                removeNow.value(row.index)
+                                scope.launch {
+                                    delay(350)
+                                    drag.swipeKey = null; drag.swipeDx = 0f
+                                }
+                            } else if (started) {
+                                drag.swipeKey = null; drag.swipeDx = 0f
                             }
                         }
-                    } finally {
-                        val from = drag.from
-                        val to = drag.target
-                        drag.end()
-                        if (commit && to >= 0 && to != from) moveNow.value(from, to)
                     }
                 }
             },
     ) {
         LazyColumn(Modifier.fillMaxSize(), state = listState) {
-            items(rows, key = { queueRowKey(it, keys) }, contentType = { it::class }) { row ->
+            items(rows, key = { queueRowKey(it, keys) }, contentType = { r -> if (r is QueueRow.Track) r.kind else r::class }) { row ->
                 when (row) {
                     is QueueRow.PlayedHeader -> PlayedHeader(row, onTogglePlayed)
                     is QueueRow.Divider -> SectionDivider(row)
@@ -317,7 +372,7 @@ private fun QueueList(
                             isNext = u.repeat != RepeatMode.ONE && i == u.nextIndex && i != u.index,
                             key = queueRowKey(row, keys), drag = drag,
                             pick = { actions.pick(i) }, menu = { onMenu(i) }, remove = { actions.remove(i) },
-                            moveUp = up, moveDown = down,
+                            moveUp = up, moveDown = down, grip = grip, close = close, tint = tint,
                         )
                         DashedDivider()
                     }
@@ -345,6 +400,7 @@ private fun QueueList(
                         number = queueNumber(if (i >= u.cycleSize) QueueKind.NEXT_LAP else QueueKind.UP_NEXT, i, u.cycleSize),
                         isNext = false, key = "", drag = drag,
                         pick = {}, menu = {}, remove = {}, moveUp = null, moveDown = null, inert = true,
+                        grip = grip, close = close, tint = tint,
                     )
                 }
             }
@@ -391,6 +447,9 @@ private fun QueueTrackRow(
     remove: () -> Unit,
     moveUp: (() -> Unit)?,
     moveDown: (() -> Unit)?,
+    grip: Painter,
+    close: Painter,
+    tint: ColorFilter,
     inert: Boolean = false,
 ) {
     val c = Mpx.colors
@@ -402,25 +461,24 @@ private fun QueueTrackRow(
         QueueKind.PLAYED -> c.dim
         else -> c.accent
     }
-    val title = tr?.title?.uppercase() ?: "<ARQUIVO AUSENTE>"
+    val title = remember(tr) { tr?.title?.uppercase() ?: "<ARQUIVO AUSENTE>" }
     val mark = when {
         now -> "▶ "
         isNext -> "▸ "
         kind == QueueKind.PLAYED -> "✓ "
         else -> ""
     }
-    val scope = rememberCoroutineScope()
-    val swipe = remember(key) { Animatable(0f) }
-    var widthPx by remember { mutableFloatStateOf(1f) }
-    val removeNow = rememberUpdatedState(remove)
+    val titleLine = remember(mark, title) { mark + title }
+    val sub = remember(tr) { tr?.let { "${it.artist.uppercase()} · ${it.album.uppercase()}" } }
+    val numText = remember(number) { "%02d".format(number) }
+    val timeText = remember(tr) { if (tr == null) "--:--" else formatTime(tr.durationMs) }
 
     Row(
         Modifier
             .fillMaxWidth()
             .height(RowH)
-            .onSizeChanged { widthPx = it.width.toFloat() }
             .graphicsLayer {
-                translationX = swipe.value
+                translationX = if (drag.swipeKey == key) drag.swipeDx else 0f
                 alpha = if (!inert && drag.key == key) 0.3f else 1f
             }
             .background(if (now) c.accent else c.bg)
@@ -433,47 +491,20 @@ private fun QueueTrackRow(
     ) {
         val textArea = Modifier.weight(1f).fillMaxHeight()
         Row(
-            if (inert) textArea else textArea
+            if (inert) textArea.padding(start = 10.dp) else textArea
                 .combinedClickable(
                     role = Role.Button, onClick = pick, onLongClick = menu, onLongClickLabel = "Abrir menu da faixa",
-                )
-                .then(
-                    if (!editable) Modifier else Modifier.pointerInput(key) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (swipe.value < -widthPx * 0.4f) {
-                                    scope.launch {
-                                        swipe.animateTo(-widthPx)
-                                        removeNow.value()
-                                        delay(350)
-                                        swipe.snapTo(0f)
-                                    }
-                                } else {
-                                    scope.launch { swipe.animateTo(0f) }
-                                }
-                            },
-                            onDragCancel = { scope.launch { swipe.animateTo(0f) } },
-                        ) { change, dx ->
-                            change.consume()
-                            scope.launch { swipe.snapTo((swipe.value + dx).coerceIn(-widthPx, 0f)) }
-                        }
-                    },
                 )
                 .padding(start = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Txt("%02d".format(number), Modifier.width(34.dp), size = 12.sp, color = fg)
+            Txt(numText, Modifier.width(34.dp), size = 12.sp, color = fg)
             Column(Modifier.weight(1f)) {
-                Txt(mark + title, size = 12.sp, color = if (tr == null && !now) c.dim else fg, lineHeight = 17.sp)
-                if (tr != null) {
-                    Txt("${tr.artist.uppercase()} · ${tr.album.uppercase()}", size = 10.sp, color = if (now) c.onAccent else c.dim, lineHeight = 15.sp)
-                }
+                Txt(titleLine, size = 12.sp, color = if (tr == null && !now) c.dim else fg, lineHeight = 17.sp)
+                if (sub != null) Txt(sub, size = 10.sp, color = if (now) c.onAccent else c.dim, lineHeight = 15.sp)
             }
             if (!editable) {
-                Txt(
-                    if (tr == null) "--:--" else formatTime(tr.durationMs),
-                    Modifier.width(52.dp).padding(end = 10.dp), size = 12.sp, color = fg, align = TextAlign.End,
-                )
+                Txt(timeText, Modifier.width(52.dp).padding(end = 10.dp), size = 12.sp, color = fg, align = TextAlign.End)
             }
         }
         if (editable) {
@@ -486,19 +517,17 @@ private fun QueueTrackRow(
                             moveUp?.let { f -> add(CustomAccessibilityAction("Mover para cima") { f(); true }) }
                             moveDown?.let { f -> add(CustomAccessibilityAction("Mover para baixo") { f(); true }) }
                         }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(MpxIcons.Grip, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(c.accent))
-            }
+                    }
+                    .padding(12.dp)
+                    .paint(grip, colorFilter = tint),
+            )
             Box(
                 (if (inert) Modifier else Modifier.tap(onClick = remove))
                     .size(48.dp)
-                    .semantics { contentDescription = "Remover: $title" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(MpxIcons.Close, null, Modifier.size(18.dp), colorFilter = ColorFilter.tint(c.accent))
-            }
+                    .semantics { contentDescription = "Remover: $title" }
+                    .padding(15.dp)
+                    .paint(close, colorFilter = tint),
+            )
         }
     }
 }
