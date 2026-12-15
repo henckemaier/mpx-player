@@ -45,6 +45,15 @@ class MpxApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    companion object {
+        /**
+         * Contexto do processo para o MpxMediaButtonReceiver (checagem síncrona da fila salva no
+         * onReceive). Setado no onCreate; null antes disso (o receiver trata null sem crash).
+         */
+        @Volatile var appContext: Application? = null
+            internal set
+    }
+
     /** Job da coroutine de migração do onCreate, exposto SÓ para os testes esperarem por ela. */
     @VisibleForTesting
     internal var bootJob: Job? = null
@@ -52,6 +61,7 @@ class MpxApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        appContext = this
         val crashLog = CrashLog(
             dir = File(filesDir, "logs"),
             header = "MPX v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",

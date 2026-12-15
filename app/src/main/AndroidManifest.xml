@@ -56,7 +56,7 @@
         <!-- 1.8 (A11): PLAY do fone Bluetooth/carro com o app fechado retoma a última fila
              (MediaSession.Callback.onPlaybackResumption). -->
         <receiver
-            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:name=".playback.MpxMediaButtonReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
