@@ -93,4 +93,29 @@ class DownloadServiceRobolectricTest {
         controller.destroy()
         setDownloadState(ctx, DownloadState())
     }
+
+    /** startForegroundService + download que já FALHOU antes do onStartCommand (yt-dlp cai cedo). */
+    @Test fun falhaInstantanea_chamaStartForegroundAntesDeParar() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        setDownloadState(ctx, DownloadState(status = DownloadStatus.ERROR, overall = "ERRO", error = "sem rede"))
+        val controller = Robolectric.buildService(DownloadService::class.java, Intent(ctx, DownloadService::class.java))
+        val service = controller.create().startCommand(0, 1).get()
+        val shadow = shadowOf(service)
+        assertNotNull("startForeground antes de parar", shadow.lastForegroundNotification)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("terminou -> encerra", shadow.isStoppedBySelf)
+        controller.destroy()
+        setDownloadState(ctx, DownloadState())
+    }
+
+    /** Intent nulo (recriação pelo sistema; START_NOT_STICKY não recria, mas se vier): 1º plano e encerra. */
+    @Test fun intentNulo_chamaStartForegroundEEncerra() {
+        val controller = Robolectric.buildService(DownloadService::class.java, null)
+        val service = controller.create().startCommand(0, 1).get()
+        val shadow = shadowOf(service)
+        assertNotNull(shadow.lastForegroundNotification)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(shadow.isStoppedBySelf)
+        controller.destroy()
+    }
 }

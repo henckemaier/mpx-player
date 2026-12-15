@@ -192,8 +192,18 @@ class PlaybackService : MediaSessionService() {
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                 ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
-                    // S-M2-4: sem fila salva o future falha; o Media3 trata (ignora o PLAY) sem crash.
-                    val r = loadRestorable() ?: throw UnsupportedOperationException("sem fila salva")
+                    // Sem nada restaurável (sem arquivo, JSON inválido/v=99, faixas apagadas, sem permissão
+                    // de mídia): o future falha. Se o serviço subiu por tecla de mídia
+                    // (startForegroundService), cumpre o contrato do Android antes (camada B): sem isso
+                    // era ANR/crash "startForegroundService() did not then call startForeground()".
+                    val r = runCatching { loadRestorable() }
+                        .onFailure { e -> noteResumption("ERRO ${e.javaClass.simpleName}: ${e.message}") }
+                        .getOrNull()
+                    if (r == null) {
+                        noteResumption("SEM FILA RESTAURAVEL (porTecla=$startedByMediaButton)")
+                        if (startedByMediaButton) foregroundThenStop()
+                        throw UnsupportedOperationException("sem fila salva")
+                    }
                     restoringModes = true
                     try {
                         player.repeatMode = r.repeat
@@ -280,6 +290,21 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    /** O serviço subiu por tecla de mídia (MpxMediaButtonReceiver -> startForegroundService). */
+    private var startedByMediaButton = false
+
+    @OptIn(UnstableApi::class)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) startedByMediaButton = true
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** Nota informativa no log local (sai no EXPORTAR, não soma no contador de falhas). */
+    private suspend fun noteResumption(msg: String) {
+        val log = (application as MpxApp).container.crashLog
+        withContext(Dispatchers.IO) { log.note("PLAY-RESUME", msg) }
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         persistNow()
