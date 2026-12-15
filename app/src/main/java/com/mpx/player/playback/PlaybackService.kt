@@ -186,12 +186,14 @@ class PlaybackService : MediaSessionService() {
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                 ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+                    // S-M2-4: sem fila salva o future falha; o Media3 trata (ignora o PLAY) sem crash.
                     val r = loadRestorable() ?: throw UnsupportedOperationException("sem fila salva")
                     restoringModes = true
                     try {
                         player.repeatMode = r.repeat
                         eng.setShuffleQuietly(r.shuffle)
                         player.playlistMetadata = labelMetadata(r.label)
+                        saver?.keepMissingFrom(r)
                     } finally {
                         restoringModes = false
                     }
@@ -215,6 +217,7 @@ class PlaybackService : MediaSessionService() {
         eng.setShuffleQuietly(r.shuffle)
         player.playlistMetadata = labelMetadata(r.label)
         player.setMediaItems(r.items, r.index, r.positionMs)
+        saver?.keepMissingFrom(r)
     }
 
     /** Última foto da fila antes de o service/processo sair (I/O fora do scope que vai ser cancelado). */

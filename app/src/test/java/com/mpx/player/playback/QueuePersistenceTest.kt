@@ -112,9 +112,13 @@ class QueuePersistenceTest {
         ts.advanceTimeBy(200); ts.runCurrent()
         assertTrue(saved.isEmpty())
         sv.enabled = true
-        p.repeatMode = Player.REPEAT_MODE_ONE; settle()
-        p.repeatMode = Player.REPEAT_MODE_ALL; settle()
-        ts.advanceTimeBy(200); ts.runCurrent()
+        p.repeatMode = Player.REPEAT_MODE_ONE
+        p.repeatMode = Player.REPEAT_MODE_ALL
+        // onEvents chega por mensagem do player (relógio falso): espera ela e o debounce.
+        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil {
+            ts.advanceTimeBy(20); ts.runCurrent(); saved.isNotEmpty()
+        }
+        ts.advanceTimeBy(500); ts.runCurrent(); settle()
         assertEquals(1, saved.size) // duas mudanças, uma gravação
         assertEquals(listOf(1L, 2L, 3L), saved[0].items.map { it.id })
         assertEquals(Player.REPEAT_MODE_ALL, saved[0].repeat)
@@ -168,5 +172,40 @@ class QueuePersistenceTest {
         assertEquals(Uri.parse("fake://9"), m.localConfiguration!!.uri)
         assertEquals(4.5, m.ord(), 0.0)
         assertEquals(2, m.lap())
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun `S-M2-2 - restauracao podada nao apaga do arquivo as faixas ausentes ate a fila mudar`() {
+        val saved = SavedQueue((1L..6L).map { com.mpx.player.data.SavedEntry(it, it - 1.0) }, 3, 777, false, 0, "/x", 0)
+        // SD desmontado: 2 e 5 não foram achadas agora.
+        val r = restoreQueue(saved, listOf(1L, 3L, 4L, 6L).associateWith { info(it) })!!
+        assertTrue(r.pruned)
+        val p = newPlayer()
+        val ts = kotlinx.coroutines.test.TestScope()
+        val out = mutableListOf<SavedQueue>()
+        val sv = QueueSaver(p, ts, { 5L }, { out += it }, debounceMs = 10)
+        sv.attach()
+        p.setMediaItems(r.items, r.index, r.positionMs); sv.keepMissingFrom(r)
+        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil {
+            ts.advanceTimeBy(20); ts.runCurrent(); out.isNotEmpty()
+        }
+        // Grava o arquivo ORIGINAL (6 faixas), com o índice apontando p/ a mesma faixa (4).
+        assertEquals((1L..6L).toList(), out.last().items.map { it.id })
+        assertEquals(4L, out.last().items[out.last().index].id)
+        // O usuário mexe na fila: a partir daí vale a fila real.
+        p.removeMediaItem(0)
+        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil {
+            ts.advanceTimeBy(20); ts.runCurrent(); out.last().items.size == 3
+        }
+        assertEquals(listOf(3L, 4L, 6L), out.last().items.map { it.id })
+        sv.detach()
+    }
+
+    @Test fun `S-M2-3 - tique periodico pula se so a posicao andou pouco`() {
+        val a = SavedQueue(listOf(com.mpx.player.data.SavedEntry(1)), 0, 10_000, false, 0, "", 1)
+        assertTrue(onlySmallPositionChange(a, a.copy(positionMs = 25_000, savedAt = 2), 30_000))
+        assertTrue(!onlySmallPositionChange(a, a.copy(positionMs = 45_000), 30_000))
+        assertTrue(!onlySmallPositionChange(a, a.copy(index = 0, shuffle = true, positionMs = 11_000), 30_000))
+        assertTrue(!onlySmallPositionChange(null, a, 30_000))
     }
 }
