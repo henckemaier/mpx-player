@@ -95,6 +95,7 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
     fun cancelDownload() = app.downloader.cancel()
     fun updateYtDlp() = run { app.downloader.updateEngine() }
     fun clearDownload() = app.downloader.reset()
+    fun clearDownloadHistory() = app.downloader.clearHistory()
 
     // ---- Sincronizar letras faltantes (LRCLIB), sem rebaixar o áudio
     private val _lyricsSync = MutableStateFlow(LyricsSyncUi())

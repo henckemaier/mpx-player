@@ -21,4 +21,17 @@ class ArchiveLogicTest {
         assertFalse(ArchiveLogic.shouldReset(5, 2, true))
         assertFalse(ArchiveLogic.shouldReset(0, 0, true))
     }
+
+    @get:org.junit.Rule val tmp = org.junit.rules.TemporaryFolder()
+
+    @Test fun clearFiles_apagaHistoricoEDaExecucao() {
+        java.io.File(tmp.root, "ytdlp_archive.txt").writeText("youtube a")
+        java.io.File(tmp.root, "ytdlp_archive.run.txt").writeText("youtube b")
+        java.io.File(tmp.root, "playlists.json").writeText("[]")
+        assertTrue(ArchiveLogic.clearFiles(tmp.root))
+        assertFalse(java.io.File(tmp.root, "ytdlp_archive.txt").exists())
+        assertFalse(java.io.File(tmp.root, "ytdlp_archive.run.txt").exists())
+        assertTrue("nao toca em outros arquivos", java.io.File(tmp.root, "playlists.json").exists())
+        assertTrue("idempotente", ArchiveLogic.clearFiles(tmp.root))
+    }
 }

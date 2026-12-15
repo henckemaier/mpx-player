@@ -224,6 +224,7 @@ fun SettingsScreen(ui: SettingsUi, vm: SettingsViewModel, onReboot: () -> Unit) 
                 onCancel = vm::cancelDownload,
                 onUpdate = vm::updateYtDlp,
                 onClear = vm::clearDownload,
+                onClearHistory = { vm.clearDownloadHistory() },
             )
         }
 
@@ -380,8 +381,10 @@ private fun DownloadBody(
     onCancel: () -> Unit,
     onUpdate: () -> Unit,
     onClear: () -> Unit,
+    onClearHistory: () -> Unit,
 ) {
     val c = Mpx.colors
+    var confirmClear by remember { mutableStateOf(false) }
     var url by rememberSaveable { mutableStateOf("") }
     val running = dl.running
 
@@ -461,6 +464,13 @@ private fun DownloadBody(
     }
     DashedDivider()
     ActionRow("> ATUALIZAR YT-DLP", "CORRIGE A EXTRAÇÃO QUANDO O YOUTUBE MUDA", onUpdate)
+    ActionRow(
+        if (confirmClear) "> TOQUE DE NOVO P/ CONFIRMAR" else "> LIMPAR HISTÓRICO DE DOWNLOADS",
+        if (confirmClear) "ESQUECE OS IDS BAIXADOS · NÃO APAGA MÚSICAS" else "PERMITE BAIXAR DE NOVO O QUE JÁ FOI BAIXADO",
+    ) {
+        if (running) return@ActionRow
+        if (confirmClear) { onClearHistory(); confirmClear = false } else confirmClear = true
+    }
     Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Txt("LETRA VIA LRCLIB · CAPA FILTRADA NO ESTILO DO APP", size = 10.sp, color = c.dim, maxLines = 2)
         Txt("RESPEITE OS TERMOS DE USO E OS DIREITOS AUTORAIS", size = 10.sp, color = c.dim, maxLines = 2)

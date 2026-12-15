@@ -18,5 +18,12 @@ object ArchiveLogic {
     fun shouldReset(archiveEntries: Int, downloadedTracksInLibrary: Int, libraryScanned: Boolean): Boolean =
         libraryScanned && archiveEntries > 0 && downloadedTracksInLibrary == 0
 
+    /** Apaga o histórico persistente e o da execução. Retorna true se não sobrou nenhum. */
+    fun clearFiles(filesDir: java.io.File): Boolean {
+        val files = listOf(java.io.File(filesDir, "ytdlp_archive.txt"), java.io.File(filesDir, "ytdlp_archive.run.txt"))
+        files.forEach { runCatching { it.delete() } }
+        return files.none { it.exists() }
+    }
+
     fun entries(text: String): Int = text.lineSequence().count { it.isNotBlank() }
 }

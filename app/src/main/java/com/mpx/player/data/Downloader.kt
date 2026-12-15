@@ -283,6 +283,12 @@ class Downloader(
         runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
     }
 
+    /**
+     * "LIMPAR HISTÓRICO DE DOWNLOADS": esquece os IDs já baixados (permite baixar de novo o que foi
+     * apagado). Não apaga músicas. Recusa (false) durante um download.
+     */
+    fun clearHistory(): Boolean = !_state.value.running && !starting.get() && ArchiveLogic.clearFiles(context.filesDir)
+
     fun reset() {
         if (_state.value.running) return
         _state.value = DownloadState()
