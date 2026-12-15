@@ -305,7 +305,7 @@ class PlayerController(
     private val _undo = MutableStateFlow<UndoNotice?>(null)
     /** Último aviso desfazível ("> REMOVIDA: X" + [DESFAZER]); a UI mostra por 4 s. */
     val undo: StateFlow<UndoNotice?> = _undo.asStateFlow()
-    private var undoAction: (() -> Unit)? = null
+    private var undoAction: (() -> Boolean)? = null
     private var undoSeq = 0L
 
     private fun edit(block: (QueueEditor) -> QueueEditor.Edit?) = withController { c ->
@@ -320,7 +320,8 @@ class PlayerController(
         val a = undoAction ?: return
         undoAction = null
         _undo.value = null
-        withController { a() }
+        // M3-1: feedback honesto quando a fila mudou demais para desfazer.
+        withController { if (!a()) _notices.tryEmit("> NÃO FOI POSSÍVEL DESFAZER") }
     }
 
     fun dismissUndo() { undoAction = null; _undo.value = null }
@@ -335,7 +336,7 @@ class PlayerController(
     /** [×] / deslizar / REMOVER (proto 3). */
     fun removeAt(index: Int) = edit { it.removeAt(index) }
     /** Arrastar (proto 3). */
-    fun move(from: Int, to: Int) = withController { QueueEditor(it).move(from, to) }
+    fun move(from: Int, to: Int) = edit { it.move(from, to) }
     /** TOCAR A SEGUIR / IR PARA O TOPO na QUEUE. */
     fun moveToNext(index: Int) = edit { it.moveToNext(index) }
     /** REEMBARALHAR (A7: só com shuffle ligado), troca atômica (A8), com DESFAZER. */

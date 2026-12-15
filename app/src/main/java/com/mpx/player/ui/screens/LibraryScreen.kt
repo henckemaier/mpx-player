@@ -278,7 +278,7 @@ private fun AlbumDetail(
                         .fillMaxWidth()
                         .height(48.dp)
                         .background(if (playing) c.accent else c.bg)
-                        .combinedClickable(role = Role.Button, onClick = { onPlayTrack(i) }, onLongClick = { onLong(t) })
+                        .combinedClickable(role = Role.Button, onClick = { onPlayTrack(i) }, onLongClickLabel = "Abrir menu da faixa", onLongClick = { onLong(t) })
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -445,7 +445,7 @@ private fun AlbumGrid(albums: List<Album>, playingAlbum: Long?, onLong: (Album) 
         items(albums, key = { it.id }) { a ->
             val playing = a.id == playingAlbum
             Column(
-                Modifier.frame(if (playing) c.accent else c.line).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClick = { onLong(a) }).padding(6.dp),
+                Modifier.frame(if (playing) c.accent else c.line).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClickLabel = "Abrir menu", onLongClick = { onLong(a) }).padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box {
@@ -466,7 +466,7 @@ private fun ArtistList(artists: List<Artist>, onLong: (Artist) -> Unit, onPlay: 
     LazyColumn(Modifier.fillMaxSize().frame()) {
         items(artists, key = { it.name }) { a ->
             Row(
-                Modifier.fillMaxWidth().height(52.dp).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClick = { onLong(a) }).padding(horizontal = 10.dp),
+                Modifier.fillMaxWidth().height(52.dp).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClickLabel = "Abrir menu", onLongClick = { onLong(a) }).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -515,7 +515,7 @@ private fun TrackRow(
             .fillMaxWidth()
             .height(48.dp)
             .background(if (playing) c.accent else c.bg)
-            .combinedClickable(role = Role.Button, onClick = onPlay, onLongClick = onLong)
+            .combinedClickable(role = Role.Button, onClick = onPlay, onLongClickLabel = "Abrir menu da faixa", onLongClick = onLong)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

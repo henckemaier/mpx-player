@@ -155,7 +155,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions, undo: UndoUi, playlists: Li
     menu?.let { t ->
         val entry = ui.queue.getOrNull(t.index)
         if (entry == null || entry.id != t.id) menu = null
-        else QueueMenu(t.index, entry, t.index == ui.index, t.index == ui.index + 1, playlists, actions) { menu = null }
+        else QueueMenu(t.index, entry, t.index == ui.index, t.index == ui.index + 1, t.kind == QueueKind.NEXT_LAP, playlists, actions) { menu = null }
     }
 }
 
@@ -540,6 +540,7 @@ private fun QueueMenu(
     entry: QueueEntry,
     isNow: Boolean,
     isNextUp: Boolean,
+    isNextLap: Boolean,
     playlists: List<PlaylistUi>,
     actions: QueueActions,
     onDismiss: () -> Unit,
@@ -550,9 +551,10 @@ private fun QueueMenu(
         Txt("> " + (tr?.title?.uppercase() ?: "<ARQUIVO AUSENTE>"), size = 12.sp, maxLines = 2)
         DashedDivider()
         if (!showPlaylists) {
-            if (!isNow && !isNextUp) {
+            // M3-4: uma ação só (antes havia "IR PARA O TOPO" com o mesmo efeito); M3-5: não nas
+            // linhas da PRÓXIMA VOLTA (elas não entram no ciclo atual por aqui).
+            if (!isNow && !isNextUp && !isNextLap) {
                 MenuItem("TOCAR A SEGUIR") { actions.moveToNext(index); onDismiss() }
-                MenuItem("IR PARA O TOPO") { actions.moveToNext(index); onDismiss() }
             }
             if (tr != null) MenuItem("ADICIONAR A PLAYLIST") { showPlaylists = true }
             if (!isNow) MenuItem("REMOVER") { actions.remove(index); onDismiss() }

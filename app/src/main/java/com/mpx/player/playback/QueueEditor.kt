@@ -1,5 +1,6 @@
 package com.mpx.player.playback
 
+import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import kotlin.random.Random
@@ -15,8 +16,11 @@ import kotlin.random.Random
  */
 class QueueEditor(private val p: Player, private val random: Random = Random.Default) {
 
-    /** Resultado de uma edição: [text] p/ o CMD.LOG/aviso e [undo] p/ o DESFAZER (null = sem desfazer). */
-    data class Edit(val text: String, val undo: (() -> Unit)?)
+    /**
+     * Resultado de uma edição: [text] p/ o CMD.LOG/aviso e [undo] p/ o DESFAZER (null = sem desfazer).
+     * [undo] devolve false quando não conseguiu desfazer (a fila mudou demais): o app avisa.
+     */
+    data class Edit(val text: String, val undo: (() -> Boolean)?)
 
     private fun ords() = List(p.mediaItemCount) { p.getMediaItemAt(it).ord() }
     private fun laps() = List(p.mediaItemCount) { p.getMediaItemAt(it).lap() }
@@ -26,13 +30,17 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
     fun playNext(items: List<MediaItem>): Edit? {
         if (items.isEmpty()) return null
         if (p.mediaItemCount == 0) return startWith(items)
-        val cur = p.currentMediaItemIndex
+        var cur = p.currentMediaItemIndex
+        // M3-2: TOCAR A SEGUIR repetido no mesmo ponto divide a lacuna ao meio a cada vez; antes de
+        // a precisão do Double acabar (chaves iguais = faixa some ao desligar o shuffle), renumera.
+        if (gapAfter(ords(), cur) / (items.size + 1) < MIN_GAP) { renumberAround(cur); cur = p.currentMediaItemIndex }
         val keys = ordsAfter(ords(), cur, items.size)
         val lap = p.getMediaItemAt(cur).lap()
-        val keyed = items.mapIndexed { j, m -> m.withKeys(keys[j], lap) }
+        val tag = random.nextLong()
+        val keyed = items.mapIndexed { j, m -> m.withKeys(keys[j], lap).withEditTag(tag) }
         p.addMediaItems(cur + 1, keyed)
         val text = if (items.size == 1) "> TOCA A SEGUIR: ${title(items[0])}" else "> TOCAM A SEGUIR: ${items.size} FAIXAS"
-        return Edit(text) { removeInserted(keyed) }
+        return Edit(text) { removeTagged(tag) }
     }
 
     /** ADICIONAR À FILA: fim do ciclo atual (antes da próxima volta anexada, se houver). */
@@ -42,11 +50,12 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
         val cur = p.currentMediaItemIndex
         val base = ordAtEnd(ords())
         val lap = p.getMediaItemAt(cur).lap()
-        val keyed = items.mapIndexed { j, m -> m.withKeys(base + j, lap) }
+        val tag = random.nextLong()
+        val keyed = items.mapIndexed { j, m -> m.withKeys(base + j, lap).withEditTag(tag) }
         val at = cycleEndOf(laps(), cur)
         p.addMediaItems(at, keyed)
         val text = if (items.size == 1) "> ADICIONADA À FILA (POS %02d)".format(at + 1) else "> ADICIONADAS À FILA: ${items.size} FAIXAS"
-        return Edit(text) { removeInserted(keyed) }
+        return Edit(text) { removeTagged(tag) }
     }
 
     /** Fila vazia: as faixas viram a fila (sem tocar sozinho). */
@@ -55,48 +64,72 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
         p.setMediaItems(keyed)
         p.prepare()
         val text = if (items.size == 1) "> ADICIONADA À FILA (POS 01)" else "> ADICIONADAS À FILA: ${items.size} FAIXAS"
-        return Edit(text) { p.clearMediaItems() }
+        return Edit(text) { p.clearMediaItems(); true }
     }
 
-    /** Desfaz uma inserção: tira as entradas inseridas que ainda estão na fila (exceto a atual). */
-    private fun removeInserted(keyed: List<MediaItem>) {
-        val want = keyed.map { it.mediaId to it.ord() }.toMutableList()
+    /**
+     * M3-1: desfaz uma inserção pela MARCA da edição (extra próprio), não pela chave de ordem: ligar/
+     * desligar o shuffle renumera as chaves, mas a marca sobrevive (os extras são copiados). Tira as
+     * entradas marcadas que ainda estão na fila (exceto a atual). false = nada encontrado.
+     */
+    private fun removeTagged(tag: Long): Boolean {
+        var removed = 0
         for (i in p.mediaItemCount - 1 downTo 0) {
             if (i == p.currentMediaItemIndex) continue
-            val m = p.getMediaItemAt(i)
-            if (want.remove(m.mediaId to m.ord())) p.removeMediaItem(i)
+            if (p.getMediaItemAt(i).editTag() == tag) { p.removeMediaItem(i); removed++ }
         }
+        return removed > 0
     }
 
     /** Remover ([×], deslizar, menu). A atual não sai por aqui. */
     fun removeAt(index: Int): Edit? {
         if (index !in 0 until p.mediaItemCount || index == p.currentMediaItemIndex) return null
         val item = p.getMediaItemAt(index)
+        // M3-6: âncora RELATIVA à atual (o motor pode podar o histórico antes do DESFAZER).
+        val offset = index - p.currentMediaItemIndex
         p.removeMediaItem(index)
         return Edit("> REMOVIDA: ${title(item)}") {
-            p.addMediaItem(index.coerceAtMost(p.mediaItemCount), item)
+            val n = p.mediaItemCount
+            if (n == 0) return@Edit false
+            // Antes da atual: a remoção puxou a atual 1 p/ trás, então soma 1 de volta.
+            val at = (p.currentMediaItemIndex + offset + if (offset < 0) 1 else 0).coerceIn(0, n)
+            p.addMediaItem(at, item)
+            true
         }
     }
 
-    /** Arrastar. Índices da lista exibida = índices do player (a QUEUE mostra a fila real). */
-    fun move(from: Int, to: Int) {
+    /** M3-3: arrastar, com aviso e DESFAZER. Índices da lista exibida = índices do player. */
+    fun move(from: Int, to: Int): Edit? {
         val n = p.mediaItemCount
-        if (from !in 0 until n || to !in 0 until n || from == to) return
-        if (from == p.currentMediaItemIndex) return
+        if (from !in 0 until n || to !in 0 until n || from == to) return null
+        if (from == p.currentMediaItemIndex) return null
+        val item = p.getMediaItemAt(from)
         p.moveMediaItem(from, to)
+        return Edit("> MOVIDA: ${title(item)}") {
+            if (to !in 0 until p.mediaItemCount || p.getMediaItemAt(to).mediaId != item.mediaId || to == p.currentMediaItemIndex) {
+                return@Edit false
+            }
+            p.moveMediaItem(to, from.coerceAtMost(p.mediaItemCount - 1))
+            true
+        }
     }
 
-    /** "TOCAR A SEGUIR"/"IR PARA O TOPO" na QUEUE: a faixa vira a próxima. */
+    /** "TOCAR A SEGUIR" na QUEUE: a faixa vira a próxima. Só dentro do ciclo atual (M3-5). */
     fun moveToNext(index: Int): Edit? {
         val cur = p.currentMediaItemIndex
         if (index !in 0 until p.mediaItemCount || index == cur) return null
+        // M3-5: entrada da PRÓXIMA VOLTA (lap maior) não vem para o ciclo atual por aqui.
+        if (p.getMediaItemAt(index).lap() != p.getMediaItemAt(cur).lap()) return null
         val target = if (index < cur) cur else cur + 1
-        if (index == target) return Edit("> TOCA A SEGUIR: ${title(p.getMediaItemAt(index))}", null)
         val item = p.getMediaItemAt(index)
+        if (index == target) return Edit("> TOCA A SEGUIR: ${title(item)}", null)
         p.moveMediaItem(index, target)
         return Edit("> TOCA A SEGUIR: ${title(item)}") {
-            val now = (0 until p.mediaItemCount).firstOrNull { p.getMediaItemAt(it) == item }
-            if (now != null && now != p.currentMediaItemIndex) p.moveMediaItem(now, index.coerceAtMost(p.mediaItemCount - 1))
+            val now = target.takeIf { it < p.mediaItemCount && p.getMediaItemAt(it).mediaId == item.mediaId }
+                ?: return@Edit false
+            if (now == p.currentMediaItemIndex) return@Edit false
+            p.moveMediaItem(now, index.coerceAtMost(p.mediaItemCount - 1))
+            true
         }
     }
 
@@ -110,10 +143,11 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
         if (after.isNotEmpty()) p.removeMediaItems(cur + 1, n)
         if (before.isNotEmpty()) p.removeMediaItems(0, cur)
         return Edit("> FILA LIMPA") {
-            if (p.mediaItemCount == 0) return@Edit
+            if (p.mediaItemCount == 0) return@Edit false
             val c = p.currentMediaItemIndex
             if (after.isNotEmpty()) p.addMediaItems(c + 1, after)
             if (before.isNotEmpty()) p.addMediaItems(0, before)
+            true
         }
     }
 
@@ -130,7 +164,49 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
         return Edit("> FILA REEMBARALHADA") {
             val c = p.currentMediaItemIndex
             val e = cycleEndOf(laps(), c)
-            if (e - c - 1 == old.size) p.replaceMediaItems(c + 1, e, old)
+            if (e - c - 1 != old.size) return@Edit false
+            p.replaceMediaItems(c + 1, e, old)
+            true
         }
     }
+
+    /** Lacuna entre a chave da atual e a próxima chave maior (infinita se não há maior). */
+    private fun gapAfter(ords: List<Double>, cur: Int): Double {
+        if (cur !in ords.indices) return Double.POSITIVE_INFINITY
+        val eff = effectiveOrds(ords)
+        val next = eff.filter { it > eff[cur] }.minOrNull() ?: return Double.POSITIVE_INFINITY
+        return next - eff[cur]
+    }
+
+    /**
+     * M3-2: renumera as chaves da ordem original em inteiros espaçados, mantendo a ordem e a chave da
+     * ATUAL (ela não é substituída). Só as outras entradas são trocadas (mesma URI: sem recarregar).
+     */
+    private fun renumberAround(cur: Int) {
+        val n = p.mediaItemCount
+        if (cur !in 0 until n) return
+        val eff = effectiveOrds(ords())
+        val c = eff[cur]
+        val byOrd = (0 until n).sortedWith(compareBy<Int>({ eff[it] }, { it }))
+        val rank = IntArray(n).also { r -> byOrd.forEachIndexed { pos, i -> r[i] = pos } }
+        val curRank = rank[cur]
+        fun keyed(i: Int) = p.getMediaItemAt(i).let { it.withKeys(c + (rank[i] - curRank), it.lap()) }
+        val after = (cur + 1 until n).map { keyed(it) }
+        val before = (0 until cur).map { keyed(it) }
+        if (after.isNotEmpty()) p.replaceMediaItems(cur + 1, n, after)
+        if (before.isNotEmpty()) p.replaceMediaItems(0, cur, before)
+    }
+
+    private companion object {
+        const val MIN_GAP = 1e-6
+        const val EDIT_TAG = "mpx.edit"
+    }
+
+    private fun MediaItem.withEditTag(tag: Long): MediaItem {
+        val extras = Bundle(mediaMetadata.extras ?: Bundle()).apply { putLong(EDIT_TAG, tag) }
+        return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+    }
+
+    private fun MediaItem.editTag(): Long? =
+        mediaMetadata.extras?.takeIf { it.containsKey(EDIT_TAG) }?.getLong(EDIT_TAG)
 }
