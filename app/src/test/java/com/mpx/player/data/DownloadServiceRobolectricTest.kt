@@ -13,11 +13,14 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 
 /** O serviço sobe em primeiro plano com notificação "MPX · ..." e botão CANCELAR. */
 @RunWith(AndroidJUnit4::class)
+// Único teste que precisa do MpxApp (usa (ctx as MpxApp).container); o padrão global é Application.
+@Config(application = com.mpx.player.MpxApp::class)
 class DownloadServiceRobolectricTest {
 
     /** Downloader._state é privado: força o estado por reflexão (o Downloader real, do AppContainer). */

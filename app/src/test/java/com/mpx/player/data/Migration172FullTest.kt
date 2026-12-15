@@ -23,7 +23,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.robolectric.annotation.Config
+import android.app.Application
 import org.junit.runner.RunWith
 import java.io.File
 
@@ -34,19 +37,15 @@ import java.io.File
  * `queue_state.json` corrompido (lixo, truncado, v=99) presente: nada do resto pode mudar.
  */
 @RunWith(AndroidJUnit4::class)
+// Sem o MpxApp: o onCreate dele dispara uma coroutine de IO (purgeLegacyDesktop/dropUngrantedLrcTree)
+// que abre e EDITA o config_sys pelo singleton em paralelo com este teste -> corrida intermitente
+// ("multiple DataStores active", e o dropUngrantedLrcTree poderia apagar o lrc_tree montado). O teste
+// só precisa de um Context; os repositórios são criados aqui.
+@Config(application = Application::class)
 class Migration172FullTest {
 
-    /**
-     * `Context.dataStore` (preferencesDataStore) é um singleton por processo; no Robolectric o
-     * sandbox é compartilhado entre testes e o singleton ficaria preso ao filesDir do teste anterior.
-     * Zera a instância em cache (por reflexão) para este teste abrir o arquivo recém-montado.
-     */
-    private fun resetSettingsDataStoreSingleton() {
-        val delegate = Class.forName("com.mpx.player.data.SettingsRepositoryKt")
-            .getDeclaredField("dataStore\$delegate").apply { isAccessible = true }.get(null)
-        val inst = delegate.javaClass.getDeclaredField("INSTANCE").apply { isAccessible = true }
-        inst.set(delegate, null)
-    }
+    /** Isola o DataStore real (singleton config_sys) antes e depois de cada teste. */
+    @get:Rule val dataStore = DataStoreSingletonRule()
 
     private val tree = "content://com.android.externalstorage.documents/tree/primary%3ALetras"
     private val levels = listOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
@@ -132,7 +131,7 @@ class Migration172FullTest {
     @Test fun instalacao172Completa_leIdenticaNa18_eFilaCorrompidaNaoAfetaNada() = runBlocking {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val dir = ctx.filesDir
-        resetSettingsDataStoreSingleton()
+        DataStoreSingletonRule.release()
         write172DataStore(dir)
         write172Files(dir)
         val queueFile = File(dir, "queue_state.json")
