@@ -21,7 +21,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -29,7 +28,7 @@ import kotlin.random.Random
 
 /**
  * Sonar, #19 (M3, 7c72b24): QueueEditor com ExoPlayer real + QueueEngine real. ESCRITO sob a regra de build
- * (um gradle por vez): ainda NAO executado; os 2 @Ignore sao SUSPEITAS de leitura de codigo a confirmar.
+ * (um gradle por vez): ainda NAO executado. M3-1/M3-2 ja corrigidos no #19 (tag e renumeracao): sem @Ignore.
  */
 @RunWith(AndroidJUnit4::class)
 class QueueEditorSonarTest {
@@ -73,7 +72,6 @@ class QueueEditorSonarTest {
         assertEquals(expected, back.subList(back.indexOf(3) + 1, back.indexOf(3) + 31))
     }
 
-    @Ignore("SUSPEITA (a confirmar): QueueOrder.ordsAfter divide o intervalo ao meio a cada insercao no MESMO ponto; ~50 TOCAR A SEGUIR sem avancar esgotam a precisao do Double, chaves colidem e originalOrder deduplica (perde faixa ao desligar o shuffle)")
     @Test fun `60 TOCAR A SEGUIR seguidos no mesmo ponto - nenhuma some ao desligar o shuffle`() {
         load(8, start = 2)
         player.shuffleModeEnabled = true; settle()
@@ -115,6 +113,24 @@ class QueueEditorSonarTest {
         assertEquals(before, ids())
     }
 
+    @Test fun `DESFAZER de REMOVER depois de avancar VARIAS faixas devolve a faixa ao lugar certo (ancora nao pode derivar)`() {
+        load(10)
+        val before = ids()
+        val e = ed.removeAt(7)!!; settle()
+        repeat(3) { player.seekToNextMediaItem(); settle() }
+        assertTrue(e.undo!!()); settle()
+        assertEquals(before, ids())
+    }
+
+    @Test fun `DESFAZER de REMOVER de uma ja tocada (antes da atual) volta ao indice certo mesmo apos avancar`() {
+        load(10, start = 6)
+        val before = ids()
+        val e = ed.removeAt(2)!!; settle()
+        player.seekToNextMediaItem(); settle()
+        assertTrue(e.undo!!()); settle()
+        assertEquals(before, ids())
+    }
+
     @Test fun `DESFAZER de LIMPAR e de IR PARA O TOPO restauram exatamente (atual no meio)`() {
         load(9, start = 4)
         val before = state()
@@ -136,7 +152,6 @@ class QueueEditorSonarTest {
         assertEquals(before.toSet(), ids().toSet()); assertEquals(10, ids().size)
     }
 
-    @Ignore("SUSPEITA (a confirmar): removeInserted procura (mediaId, ord); ligar/desligar o shuffle RENUMERA as chaves (rekeyAround) e o DESFAZER de TOCAR A SEGUIR vira no-op silencioso")
     @Test fun `DESFAZER de TOCAR A SEGUIR depois de ligar o shuffle ainda remove a faixa`() {
         load(6)
         val e = ed.playNext(listOf(item(50)))!!; settle()
