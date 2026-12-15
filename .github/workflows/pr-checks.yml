@@ -27,6 +27,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric (testes da 1.8) baixa o android-all (~150 MB) do Maven Central para
+      # ~/.m2, fora do cache do Gradle: sem isto cada job baixa de novo (lento e sujeito a HTTP 429).
+      - name: Cache do Robolectric (android-all)
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/src/test/resources/robolectric.properties') }}
+          restore-keys: robolectric-${{ runner.os }}-
+
       - name: Permissão de execução do gradlew
         run: chmod +x gradlew
 
