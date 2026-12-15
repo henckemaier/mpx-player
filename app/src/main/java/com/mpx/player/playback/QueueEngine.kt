@@ -87,6 +87,8 @@ class QueueEngine(
     private fun react() {
         val shuffle = player.shuffleModeEnabled
         if (shuffle) ensureKeys()
+        // newPlaylistPending é ligado no onSetMediaItems da sessão e o setMediaItems roda em seguida,
+        // na mesma mensagem do looper; esta reação é postada depois, então já vê a fila nova.
         val fresh = newPlaylistPending && player.mediaItemCount > 0
         if (fresh) newPlaylistPending = false
         when {
