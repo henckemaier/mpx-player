@@ -1,6 +1,7 @@
 package com.mpx.player.playback
 
 import android.os.Bundle
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -24,7 +25,7 @@ import kotlin.random.Random
  * Nada aqui mexe na faixa ATUAL (só nas outras): reordenar nunca corta o áudio.
  *
  * Os eventos do ExoPlayer chegam DEPOIS do método que os gerou (inclusive os das nossas próprias
- * mudanças), então cada reação é idempotente em vez de usar flag de "estou mexendo".
+ * mudanças) e as reações rodam num post: cada uma é idempotente e relê o estado.
  */
 class QueueEngine(
     private val player: Player,
@@ -40,25 +41,42 @@ class QueueEngine(
         player.addListener(this)
     }
 
-    fun detach() = player.removeListener(this)
+    fun detach() {
+        player.removeListener(this)
+        handler.removeCallbacksAndMessages(null)
+    }
+
+    /*
+     * As reações rodam num post p/ DEPOIS do evento: mexer no player dentro do callback faz os
+     * outros listeners (a MediaSession!) receberem eventos com estado já desatualizado, e a
+     * sessão derruba o app (checkState em PlayerInfo.Builder; visto no QueueViaControllerTest).
+     * Cada reação relê o estado do player na hora de rodar.
+     */
+    private val handler = Handler(player.applicationLooper)
+    private fun later(block: () -> Unit) { handler.post(block) }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
-        if (newPlaylistPending) {
-            newPlaylistPending = false
-            if (player.shuffleModeEnabled) shuffleNewPlaylist()
+        later {
+            if (newPlaylistPending) {
+                newPlaylistPending = false
+                if (player.shuffleModeEnabled) shuffleNewPlaylist()
+            }
+            maintain()
+        }
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = later { maintain() }
+
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = later {
+        // Ligou e desligou antes de rodar: vale só o estado final.
+        if (player.shuffleModeEnabled == shuffleModeEnabled) {
+            if (shuffleModeEnabled) shuffleOn() else shuffleOff()
         }
         maintain()
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = maintain()
-
-    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-        if (shuffleModeEnabled) shuffleOn() else shuffleOff()
-        maintain()
-    }
-
-    override fun onRepeatModeChanged(repeatMode: Int) = maintain()
+    override fun onRepeatModeChanged(repeatMode: Int) = later { maintain() }
 
     // ------------------------------------------------------------------ leitura
 
@@ -73,7 +91,7 @@ class QueueEngine(
         val cur = player.currentMediaItemIndex
         if (n < 2 || cur !in 0 until n) return
         val perm = upcomingShuffled(n, cur, random)
-        rekeyAround(cur, perm)
+        rekeyAround(cur, perm, physicalIsOriginal = true)
     }
 
     /** Fila nova com shuffle: a escolhida primeiro, TODAS as outras sorteadas depois. */
@@ -81,18 +99,21 @@ class QueueEngine(
         val n = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (n < 2 || cur !in 0 until n) return
-        rekeyAround(cur, startFirstShuffled(n, cur, random))
+        // A fila nova já chega com as chaves do app (posição na lista escolhida): mantém.
+        rekeyAround(cur, startFirstShuffled(n, cur, random), physicalIsOriginal = false)
     }
 
     /**
-     * Aplica [perm] (posição nova -> índice antigo) sem tocar na atual: chaves de ordem original
-     * relativas à da atual (a ordem física ANTES do sorteio vira a ordem original) e mesma volta.
+     * Aplica [perm] (posição nova -> índice antigo) sem tocar na atual, todas na volta da atual.
+     * [physicalIsOriginal] (ligar o shuffle: até aqui a lista ERA a ordem original): chaves novas
+     * relativas à da atual; senão (fila nova) mantém as chaves que vieram.
      */
-    private fun rekeyAround(cur: Int, perm: IntArray) {
-        val c = effectiveOrds(ords())[cur]
+    private fun rekeyAround(cur: Int, perm: IntArray, physicalIsOriginal: Boolean) {
+        val eff = effectiveOrds(ords())
+        val c = eff[cur]
         val lap = player.getMediaItemAt(cur).lap()
         val k = perm.indexOf(cur)
-        fun keyed(old: Int) = player.getMediaItemAt(old).withKeys(c + (old - cur), lap)
+        fun keyed(old: Int) = player.getMediaItemAt(old).withKeys(if (physicalIsOriginal) c + (old - cur) else eff[old], lap)
         val before = (0 until k).map { keyed(perm[it]) }
         val after = (k + 1 until perm.size).map { keyed(perm[it]) }
         val n = player.mediaItemCount
@@ -175,3 +196,11 @@ fun MediaItem.withKeys(ord: Double, lap: Int): MediaItem {
     }
     return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
 }
+
+/**
+ * O MediaController remove a URI local ao enviar itens à sessão (add/replace/set); ela volta pelo
+ * requestMetadata.mediaUri. Os extras (chaves da fila) vêm intactos.
+ */
+fun resolveLocalUris(items: List<MediaItem>): MutableList<MediaItem> = items.map { item ->
+    item.requestMetadata.mediaUri?.let { item.buildUpon().setUri(it).build() } ?: item
+}.toMutableList()

@@ -166,11 +166,7 @@ class PlaybackService : MediaSessionService() {
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.map { item ->
-                        item.requestMetadata.mediaUri?.let { item.buildUpon().setUri(it).build() } ?: item
-                    }.toMutableList(),
-                )
+                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(resolveLocalUris(mediaItems))
             })
             .build()
     }
