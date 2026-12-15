@@ -72,7 +72,7 @@ fun Service.foregroundThenStop(channelId: String = FALLBACK_CHANNEL, notificatio
  * (o DefaultMediaNotificationProvider do Media3 usa media3_notification_small_icon), não o
  * foreground colorido do launcher.
  */
-fun Service.fallbackNotification(channelId: String = FALLBACK_CHANNEL): Notification {
+fun Service.fallbackNotification(channelId: String = FALLBACK_CHANNEL, text: String = "NENHUMA FILA PARA RETOMAR"): Notification {
     val nm = getSystemService(NotificationManager::class.java)
     if (nm.getNotificationChannel(channelId) == null) {
         nm.createNotificationChannel(NotificationChannel(channelId, "MPX · PLAYER", NotificationManager.IMPORTANCE_LOW))
@@ -80,7 +80,7 @@ fun Service.fallbackNotification(channelId: String = FALLBACK_CHANNEL): Notifica
     return NotificationCompat.Builder(this, channelId)
         .setSmallIcon(FALLBACK_SMALL_ICON)
         .setContentTitle("MPX")
-        .setContentText("NENHUMA FILA PARA RETOMAR")
+        .setContentText(text)
         .setSilent(true)
         .build()
 }
