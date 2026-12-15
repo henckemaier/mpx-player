@@ -159,6 +159,16 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
     fun reshuffle() = player.reshuffle()
     fun resumeLastQueue() = player.resumeLastQueue()
     fun clearQueue() = player.clearQueue()
+
+    // M3: edição da fila (proto 3/4)
+    val undo: StateFlow<com.mpx.player.playback.UndoNotice?> = player.undo
+    fun playNext(tracks: List<Track>) = player.playNext(tracks)
+    fun addToQueue(tracks: List<Track>) = player.addToQueue(tracks)
+    fun removeAt(index: Int) = player.removeAt(index)
+    fun move(from: Int, to: Int) = player.move(from, to)
+    fun moveToNext(index: Int) = player.moveToNext(index)
+    fun undoLast() = player.undoLast()
+    fun dismissUndo() = player.dismissUndo()
     fun play() = player.play()
 
     // ---- favoritos / playlists (botão de marcador no Now Playing)
