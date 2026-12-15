@@ -77,7 +77,7 @@ class MissingFileSkipTest {
         player.setMediaItems(listOf(item(1), item(2), item(3, missing), item(4), item(5)), 1, 0)
         player.prepare(); player.play()
         // Passa pela 2 e chega na 3 (apagada): tem que pular para a 4 e TOCAR.
-        RobolectricUtil.runMainLooperUntil { player.currentMediaItem?.mediaId == "4" && player.isPlaying }
+        waitUntil { player.currentMediaItem?.mediaId == "4" && player.isPlaying }
         assertEquals(4, cur())
         assertEquals(Player.STATE_READY, player.playbackState)
     }
@@ -88,12 +88,12 @@ class MissingFileSkipTest {
         player.setMediaItems(items, 0, 0)
         player.repeatMode = Player.REPEAT_MODE_ALL
         player.prepare()
-        TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY)
+        waitState(player, Player.STATE_READY)
         player.shuffleModeEnabled = true
         player.play()
         // Toca até passar pela apagada (onde quer que o sorteio a tenha posto) e seguir tocando.
         var sawMissing = false
-        RobolectricUtil.runMainLooperUntil {
+        waitUntil {
             if (player.currentMediaItem?.mediaId == "4") sawMissing = true
             sawMissing && player.currentMediaItem?.mediaId != "4" && player.isPlaying
         }
@@ -105,7 +105,7 @@ class MissingFileSkipTest {
         player = build()
         player.setMediaItems(listOf(item(1, missing), item(2), item(3)), 0, 0)
         player.prepare(); player.play()
-        RobolectricUtil.runMainLooperUntil { player.currentMediaItem?.mediaId == "2" && player.isPlaying }
+        waitUntil { player.currentMediaItem?.mediaId == "2" && player.isPlaying }
         assertEquals(Player.STATE_READY, player.playbackState)
     }
 }

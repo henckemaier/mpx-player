@@ -54,7 +54,7 @@ class QueueEditorTest {
 
     private fun load(n: Int, start: Int = 0) {
         player.setMediaItems((1..n).map { item(it).withKeys(it - 1.0, 0) }, start, 0)
-        player.prepare(); TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY); settle()
+        player.prepare(); waitState(player, Player.STATE_READY); settle()
     }
 
     @Test fun `TOCAR A SEGUIR entra logo depois da atual, tambem na ordem original (desligar o shuffle)`() {
@@ -90,7 +90,7 @@ class QueueEditorTest {
         player.repeatMode = Player.REPEAT_MODE_ALL; settle()
         player.shuffleModeEnabled = true; settle()
         repeat(4) {
-            player.play(); TestPlayerRunHelper.runUntilPositionDiscontinuity(player, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+            player.play(); waitDiscontinuity(player, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
             player.pause(); settle()
         }
         assertEquals(9, player.mediaItemCount) // ciclo 5 + volta anexada 4
