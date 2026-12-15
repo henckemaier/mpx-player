@@ -62,9 +62,12 @@ fun EqScreen(eq: EqSettings, selected: Int, actions: EqActions) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(0.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 EqHeader(eq, actions)
-                EqPresetRow(eq, actions)
-                EqBandInfo(eq, selected)
-                EqBands(eq, selected, actions)
+                // Mesmo mecanismo do retrato: com o cabeçalho em 48 dp a coluna passa de ~360 dp.
+                EqScrollArea {
+                    EqPresetRow(eq, actions)
+                    EqBandInfo(eq, selected)
+                    EqBands(eq, selected, actions)
+                }
             }
             Column(Modifier.weight(0.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 EqScrollArea { EqPreamp(eq, actions); EqEffects(eq, actions) }
