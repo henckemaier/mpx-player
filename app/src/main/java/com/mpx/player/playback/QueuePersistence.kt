@@ -176,8 +176,22 @@ class QueueSaver(
         val snap = player.snapshotQueue(now()) ?: return
         if (periodic && onlySmallPositionChange(lastSaved, snap, minPositionDeltaMs)) return
         lastSaved = snap
-        val r = restored
-        val out = if (r != null) keepMissing(snap, r) ?: snap.also { restored = null } else snap
-        save(out)
+        save(toFile(snap))
+    }
+
+    /**
+     * S-M2-5: foto final (onTaskRemoved/onDestroy), na thread do player, pelo MESMO caminho das
+     * gravações normais (keepMissing): fechar o app com a fila restaurada podada não apaga do arquivo
+     * as faixas ausentes. null = não gravar (desligado ou fila vazia).
+     */
+    fun finalSnapshot(): SavedQueue? {
+        if (!enabled) return null
+        val snap = player.snapshotQueue(now()) ?: return null
+        return toFile(snap)
+    }
+
+    private fun toFile(snap: SavedQueue): SavedQueue {
+        val r = restored ?: return snap
+        return keepMissing(snap, r) ?: snap.also { restored = null }
     }
 }

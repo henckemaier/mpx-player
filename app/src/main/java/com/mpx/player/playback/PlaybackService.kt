@@ -222,9 +222,8 @@ class PlaybackService : MediaSessionService() {
 
     /** Última foto da fila antes de o service/processo sair (I/O fora do scope que vai ser cancelado). */
     private fun persistNow() {
-        val player = session?.player ?: return
-        if (saver?.enabled != true) return
-        val snap = player.snapshotQueue(System.currentTimeMillis()) ?: return
+        // S-M2-5: mesmo caminho do QueueSaver (keepMissing), não a foto crua do player.
+        val snap = saver?.finalSnapshot() ?: return
         val store = (application as MpxApp).container.queueStore
         PERSIST_SCOPE.launch { store.save(snap) }
     }
