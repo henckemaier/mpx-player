@@ -178,13 +178,15 @@ data class MiniPlayerActions(val previous: () -> Unit, val toggle: () -> Unit, v
 @Composable
 private fun MiniPlayer(t: Track, playing: Boolean, a: MiniPlayerActions, onOpenPlayer: () -> Unit) {
     val c = Mpx.colors
-    Row(Modifier.fillMaxWidth().height(48.dp).background(c.accent), verticalAlignment = Alignment.CenterVertically) {
+    // N-7: 48 dp REAIS (a UI é escalada em paisagem/telas pequenas).
+    val t48 = Mpx.touchDp(48.dp)
+    Row(Modifier.fillMaxWidth().height(t48).background(c.accent), verticalAlignment = Alignment.CenterVertically) {
         Txt(
             "${if (playing) "▶" else "‖"} ${t.title.uppercase()} — ${t.artist.uppercase()}",
             Modifier.weight(1f).fillMaxHeight().tap(onClick = onOpenPlayer).padding(horizontal = 10.dp).wrapContentHeight(Alignment.CenterVertically),
             size = 12.sp, color = c.onAccent,
         )
-        val b = Modifier.width(48.dp).fillMaxHeight()
+        val b = Modifier.width(t48).fillMaxHeight()
         IconButton(MpxIcons.Prev, "Anterior", b, filled = true, border = c.accent, iconSize = 20.dp, onClick = a.previous)
         IconButton(
             if (playing) MpxIcons.Pause else MpxIcons.Play, if (playing) "Pausar" else "Tocar", b,
@@ -217,7 +219,8 @@ private fun DetailScaffold(
     buttons: (@Composable () -> Unit)?,
     list: @Composable (Modifier) -> Unit,
 ) {
-    val back = @Composable { TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack) }
+    // N-7: VOLTAR com 48 dp REAIS.
+    val back = @Composable { TextButton("< VOLTAR", Modifier.height(Mpx.touchDp(48.dp)), size = 11.sp, onClick = onBack) }
     if (Mpx.landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(
@@ -278,7 +281,7 @@ private fun AlbumDetail(
                         .fillMaxWidth()
                         .height(48.dp)
                         .background(if (playing) c.accent else c.bg)
-                        .combinedClickable(role = Role.Button, onClick = { onPlayTrack(i) }, onLongClick = { onLong(t) })
+                        .combinedClickable(role = Role.Button, onClick = { onPlayTrack(i) }, onLongClickLabel = "Abrir menu da faixa", onLongClick = { onLong(t) })
                         .padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -445,7 +448,7 @@ private fun AlbumGrid(albums: List<Album>, playingAlbum: Long?, onLong: (Album) 
         items(albums, key = { it.id }) { a ->
             val playing = a.id == playingAlbum
             Column(
-                Modifier.frame(if (playing) c.accent else c.line).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClick = { onLong(a) }).padding(6.dp),
+                Modifier.frame(if (playing) c.accent else c.line).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClickLabel = "Abrir menu", onLongClick = { onLong(a) }).padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box {
@@ -466,7 +469,7 @@ private fun ArtistList(artists: List<Artist>, onLong: (Artist) -> Unit, onPlay: 
     LazyColumn(Modifier.fillMaxSize().frame()) {
         items(artists, key = { it.name }) { a ->
             Row(
-                Modifier.fillMaxWidth().height(52.dp).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClick = { onLong(a) }).padding(horizontal = 10.dp),
+                Modifier.fillMaxWidth().height(52.dp).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClickLabel = "Abrir menu", onLongClick = { onLong(a) }).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -515,7 +518,7 @@ private fun TrackRow(
             .fillMaxWidth()
             .height(48.dp)
             .background(if (playing) c.accent else c.bg)
-            .combinedClickable(role = Role.Button, onClick = onPlay, onLongClick = onLong)
+            .combinedClickable(role = Role.Button, onClick = onPlay, onLongClickLabel = "Abrir menu da faixa", onLongClick = onLong)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

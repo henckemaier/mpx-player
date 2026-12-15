@@ -49,4 +49,16 @@ class VersionCompareTest {
         assertFalse(newer("", "1.0.0"))
         assertTrue(newer("1.0.0", ""))
     }
+
+    @Test fun hotfixNaoEhPreRelease() {
+        assertTrue(newer("1.7.1-hotfix", "1.7.1"))      // quem esta na final recebe o hotfix
+        assertFalse(newer("1.7.1", "1.7.1-hotfix"))
+        assertTrue(newer("1.7.1-hotfix2", "1.7.1-hotfix1"))
+        assertTrue(newer("1.7.1-hotfix2", "1.7.1-hotfix"))
+        assertTrue(newer("1.7.2", "1.7.1-hotfix9"))     // proxima versao ainda vence
+        assertFalse(newer("1.7.1-hotfix", "1.7.2"))
+        assertFalse(newer("1.7.1-hotfix", "1.7.1-hotfix"))
+        assertTrue(newer("1.7.1-hotfix", "1.7.1-rc1"))
+        assertTrue(newer("v1.7.1-HOTFIX1", "1.7.1"))
+    }
 }

@@ -418,9 +418,17 @@ private fun NpConsoleRegionPortrait(
         val consoleDp = with(density) { (collapsedPx + frac * coveredPx).toDp() }
         val standingVolume = frac > 0.4f
 
+        // N-6: o console cresce de baixo p/ cima; quando a altura não cabe tudo (360x640), o VOLUME
+        // vem antes do espectro, então o console cobre o espectro (decorativo), nunca o volume.
+        val compact = totalPx - coveredPx < minPx
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Spectrum(ui.isPlaying)
-            VolumeRow(volume, actions.setVolume, actions.mute)
+            if (compact) {
+                VolumeRow(volume, actions.setVolume, actions.mute)
+                Spectrum(ui.isPlaying)
+            } else {
+                Spectrum(ui.isPlaying)
+                VolumeRow(volume, actions.setVolume, actions.mute)
+            }
         }
         Console(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(consoleDp),

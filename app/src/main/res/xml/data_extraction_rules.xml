@@ -1,21 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- API 31+. LEGADO 1.7.0: o desktop-sync (pareamento host + TOKEN e indice de sincronizadas) foi
-     removido na 1.7.1 e a migracao apaga esses arquivos no start. A exclusao fica so como defesa:
-     um backup/transferencia feito antes do 1o start da 1.7.1 nao leva o token. Todo o resto do app
-     continua no backup como na 1.6.1. -->
+<!-- API 31+. Vai para o backup/transferencia: datastore/config_sys (configuracoes), playlists.json
+     (com favoritos), overrides.json, covers/, playlist_covers/, lyrics/. Ficam de fora os dados que
+     so valem neste aparelho (mesma lista de backup_rules.xml).
+     A pasta de letras (lrc_tree, chave do DataStore) vai junto, mas a permissao SAF nao: o app
+     descarta a chave no start se nao houver permissao persistida (SettingsRepository.dropUngrantedLrcTree).
+     As exclusoes do desktop-sync (1.7.0) foram removidas na 1.8: LegacyDesktopCleanup ainda apaga
+     ds_pairing/sync_index.json no start de quem restaurar um backup antigo. -->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="file" path="datastore/ds_pairing.preferences_pb" />
-        <exclude domain="file" path="sync_index.json" />
         <exclude domain="file" path="ytdlp_archive.txt" />
+        <exclude domain="file" path="ytdlp_archive.run.txt" />
         <exclude domain="file" path="queue_state.json" />
         <exclude domain="file" path="queue_state.json.tmp" />
+        <exclude domain="file" path="logs/" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="file" path="datastore/ds_pairing.preferences_pb" />
-        <exclude domain="file" path="sync_index.json" />
         <exclude domain="file" path="ytdlp_archive.txt" />
+        <exclude domain="file" path="ytdlp_archive.run.txt" />
         <exclude domain="file" path="queue_state.json" />
         <exclude domain="file" path="queue_state.json.tmp" />
+        <exclude domain="file" path="logs/" />
     </device-transfer>
 </data-extraction-rules>

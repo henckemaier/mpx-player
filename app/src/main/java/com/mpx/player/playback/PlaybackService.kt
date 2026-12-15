@@ -227,7 +227,8 @@ class PlaybackService : MediaSessionService() {
         val msg = "restore $what: salvas=${s.items.size} idx=${s.index} pos=${s.positionMs} shuffle=${s.shuffle} " +
             "repeat=${s.repeat} salvoEm=${s.savedAt} -> restauradas=${r?.items?.size ?: 0} idx=${r?.index} pos=${r?.positionMs}"
         val log = (application as MpxApp).container.crashLog
-        withContext(Dispatchers.IO) { log.record("QUEUE-RESTORE", QueueRestoreNote(msg)) }
+        // Nota informativa: sai no EXPORTAR do log, mas não soma no contador de falhas.
+        withContext(Dispatchers.IO) { log.note("QUEUE-RESTORE", msg) }
     }
 
     /** Põe a fila restaurada no player SEM tocar e sem reordenar (já vem na ordem real). */
@@ -310,6 +311,3 @@ class PlaybackService : MediaSessionService() {
         const val FADE_IN_MS = 1_500L
     }
 }
-
-/** N-1: nota de diagnóstico (não é falha) gravada no log local. */
-private class QueueRestoreNote(message: String) : Exception(message)

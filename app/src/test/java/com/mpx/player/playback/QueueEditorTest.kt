@@ -181,4 +181,58 @@ class QueueEditorTest {
             c.release(); session.release()
         }
     }
+
+    @Test fun `M3-1 - DESFAZER de TOCAR A SEGUIR funciona mesmo depois de ligar e desligar o shuffle`() {
+        load(6, start = 1)
+        val e = ed.playNext(listOf(item(40)))!!; settle()
+        player.shuffleModeEnabled = true; settle()
+        player.shuffleModeEnabled = false; settle()
+        assertTrue(40 in ids())
+        assertTrue(e.undo!!())
+        settle()
+        assertTrue(40 !in ids())
+        assertEquals((1..6).toList(), ids())
+        assertTrue(!e.undo!!()) // de novo: nada a desfazer -> false (o app avisa)
+    }
+
+    @Test fun `M3-2 - 60 TOCAR A SEGUIR no mesmo ponto e desligar o shuffle nao perde nenhuma`() {
+        load(4, start = 0)
+        player.shuffleModeEnabled = true; settle()
+        repeat(60) { ed.playNext(listOf(item(100 + it))); settle() }
+        assertEquals(64, player.mediaItemCount)
+        player.shuffleModeEnabled = false; settle()
+        assertEquals(64, player.mediaItemCount)
+        assertEquals(64, ids().toSet().size)
+        assertEquals(1, cur())
+    }
+
+    @Test fun `M3-3 - ARRASTAR tem aviso e DESFAZER`() {
+        load(6, start = 0)
+        val e = ed.move(4, 1)!!; settle()
+        assertEquals("> MOVIDA: T5", e.text)
+        assertEquals(listOf(1, 5, 2, 3, 4, 6), ids())
+        assertTrue(e.undo!!()); settle()
+        assertEquals((1..6).toList(), ids())
+    }
+
+    @Test fun `M3-5 - TOCAR A SEGUIR numa linha da PROXIMA VOLTA e recusado`() {
+        load(5)
+        player.repeatMode = Player.REPEAT_MODE_ALL; settle()
+        player.shuffleModeEnabled = true; settle()
+        repeat(4) {
+            player.play(); waitDiscontinuity(player, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+            player.pause(); settle()
+        }
+        assertEquals(9, player.mediaItemCount)
+        assertNull(ed.moveToNext(7)) // entrada da volta anexada
+    }
+
+    @Test fun `M3-6 - DESFAZER de REMOVER no historico volta ao mesmo lugar relativo`() {
+        load(6, start = 3)
+        val e = ed.removeAt(1)!!; settle()
+        assertEquals(listOf(1, 3, 4, 5, 6), ids())
+        assertTrue(e.undo!!()); settle()
+        assertEquals((1..6).toList(), ids())
+        assertEquals(4, cur())
+    }
 }
