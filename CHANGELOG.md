@@ -23,7 +23,7 @@ versionamento conforme [RELEASING.md](RELEASING.md).
 - **Diagnóstico:** as notas (retomada da fila e tecla de mídia) saem no EXPORTAR do log, separadas das falhas. O contador mostra "N FALHA(S) · M NOTA(S)", e as notas não inflam o contador de falhas.
 
 ### Alterado
-- **Acessibilidade:** EQ com bandas ajustáveis pelo TalkBack; botões −/+ com nome; alvos de 48 dp no EQ, nos botões TOCAR/ALEATÓRIO e na QUEUE; seek e volume com semântica de controle deslizante.
+- **Acessibilidade:** EQ com bandas ajustáveis pelo TalkBack; botões −/+ com nome; alvos de 48 dp nas bandas e nos botões -/+ do EQ, nos botões TOCAR/ALEATÓRIO e na QUEUE; seek e volume com semântica de controle deslizante.
 - **Backup:** saíram as exclusões legadas do desktop-sync. Fila e logs continuam fora do backup.
 - **Migração:** nenhum dado é perdido ao atualizar da 1.7.2. Playlists, favoritos, configurações (tema, EQ, crossfade, shuffle e repeat) e histórico do yt-dlp são lidos normalmente. A fila não existia na 1.7.2, então a primeira abertura da 1.8 começa sem fila salva.
 
@@ -33,29 +33,24 @@ versionamento conforme [RELEASING.md](RELEASING.md).
 - Crossfade com REPEAT ONE não perde volume a cada repetição.
 - O aviso PULANDO FAIXA agora vem do player.
 - Versão com sufixo, como `-hotfix`, é comparada corretamente.
-- QUEUE e detalhes em paisagem.
+- A lista de faixas do álbum e da playlist e a QUEUE agora aparecem completas em paisagem, com cabeçalho compacto.
 - O CMD.LOG cabe em telas de 360x640.
 
 ### Conhecido
 Limitações desta versão, com correções previstas para a 1.8.1 ou mais adiante.
-- **Retomada pelo fone/BT com o app fechado:** em casos raros, quando uma faixa falha exatamente na checagem de 3 s, a retomada para e é preciso apertar PLAY de novo. Correção prevista na 1.8.1.
-- **PLAY seguido de PAUSE pelo fone com o app fechado** pode fechar o player e tirar a notificação pausada. Correção prevista na 1.8.1.
-- A12 (o controle não detecta desconexão) e A14 (custo de estado com filas muito grandes) não foram tratados.
-- **Re-download seletivo** (liberar só os arquivos apagados) não entrou: o histórico do yt-dlp não liga ID a arquivo. Só o botão LIMPAR HISTÓRICO entrou.
-- Um nome de playlist repetido com pasta contraditória pode casar a playlist errada. Não foi alterado para manter o contrato da 1.7.2.
+- **Retomada pelo fone/Bluetooth com o app fechado:** em casos raros a retomada para e é preciso apertar PLAY de novo. Sem travamento. Correção prevista na 1.8.1.
+- O download (yt-dlp) só funciona em aparelhos arm64.
+- O app não avisa quando a conexão com o player cai.
+- Filas muito grandes podem deixar a tela mais lenta.
+- Re-download seletivo (liberar só os arquivos apagados) não entrou: o histórico do yt-dlp não liga cada arquivo a um ID. Só o botão LIMPAR HISTÓRICO entrou.
+- Playlist com nome repetido e pasta diferente pode ser associada à errada.
 - Mudar shuffle ou repeat pela notificação ou pelo fone atualiza o botão SHUF, mas não registra a linha no CMD.LOG.
-- A UI inteira é escalada em telas menores e em paisagem. Alvos de 48 dp só onde foi pedido (TOCAR/ALEATÓRIO, EQ, QUEUE); o resto do app segue como na 1.7.2.
-- No Android 14 (API 34), estourar o limite diário de download em segundo plano (~6 h) faz o sistema parar o app. O aviso só existe a partir da API 35.
-- Desempenho de rolagem da QUEUE nova: dentro do ruído do emulador; medição em aparelho físico pendente.
-- Caminho de download validado só em arm64 e em aparelho.
-- Fone e Bluetooth validados só em aparelho.
-- Foco de áudio negado e MediaStore desatualizado foram provados só por teste Robolectric, não no aparelho.
-- Dívida do vigia (3 s): a decisão "inativo -> encerrar" não tem a tolerância de 2 re-checagens. Se o prazo cair num IDLE passageiro, uma retomada legítima pode ser encerrada, e basta apertar PLAY de novo. Sem crash; janela de milissegundos.
-- Tempo em BUFFERING ao pular várias faixas ausentes seguidas, sem indicação visual.
-- Alvos de 44,6 dp em paisagem.
+- Algumas telas em paisagem e em telas pequenas ainda não foram ajustadas em detalhe; o restante do app segue como na 1.7.2.
+- No Android 14 (API 34), estourar o limite diário de download em segundo plano (cerca de 6 h) faz o sistema parar o app. O aviso só existe a partir da API 35.
+- Tempo de espera (BUFFERING) pode ficar longo ao pular várias faixas ausentes seguidas, sem indicação visual.
+- Alguns botões em paisagem são menores que o recomendado.
 - QUEUE em paisagem com a coluna esquerda vazia.
-- Botão ON/OFF do EQ com área de toque menor que 48 dp.
-- SD desmontado e remontado com os mesmos IDs: coberto por teste automático, não reproduzível no emulador.
+- O botão ON/OFF do EQ tem área de toque menor que o recomendado.
 
 ## [1.7.2] - 2026-12-07
 
