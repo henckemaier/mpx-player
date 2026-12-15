@@ -5,6 +5,58 @@ versionamento conforme [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-15
+
+### Adicionado
+- **Um shuffle só.** A fila mostra a ordem real em que as faixas vão tocar, com o shuffle ligado também (já tocadas, agora, a seguir). Ligar o shuffle no meio faz todas as próximas faixas tocarem embaralhadas; desligar volta à ordem do álbum a partir da faixa atual, sem cortar o som. Cada vez que você liga, a ordem é nova.
+- **REPEAT ALL com shuffle:** cada volta tem uma ordem nova, cada faixa toca uma vez por volta, e o PREV volta para a faixa que tocou de fato.
+- **Botão REEMBARALHAR** na QUEUE (aparece só com o shuffle ligado).
+- **Fila salva.** Fila, faixa atual, posição, shuffle, repeat e origem voltam ao reabrir o app, inclusive depois de o sistema fechá-lo ou de reiniciar o aparelho. Faixas apagadas são descartadas sem perder o resto.
+- **PLAY no fone Bluetooth, no carro ou no card de mídia** retoma a última fila com o app fechado.
+- **Edição da fila:** TOCAR A SEGUIR e ADICIONAR À FILA no menu da faixa (também no álbum e no artista). Na QUEUE, arraste para reordenar, toque em [×] ou deslize para remover. Toque longo abre o menu. DESFAZER por 4 s depois de remover, limpar ou reembaralhar.
+- **QUEUE em seções:** JÁ TOCADAS, AGORA, A SEGUIR e PRÓXIMA VOLTA, com título e artista.
+- **Detalhe do álbum:** lista de faixas, com TOCAR (ordem do álbum, desliga o shuffle) e ALEATÓRIO (liga e embaralha). Tocar uma faixa da lista mantém o shuffle como está. O detalhe de playlist tem os mesmos dois botões.
+- **Mini-player na biblioteca**, com anterior, pausar e próxima.
+- **Download em primeiro plano:** baixar playlist continua com a tela apagada, com notificação de progresso e botão CANCELAR.
+- **CFG → LIMPAR HISTÓRICO DE DOWNLOADS.**
+- **Permissão de notificação:** no Android 13+, o app pede permissão de notificação ao baixar músicas; se negar, o download continua e o progresso fica na tela de configurações.
+- **Diagnóstico:** as notas (retomada da fila e tecla de mídia) saem no EXPORTAR do log, separadas das falhas. O contador mostra "N FALHA(S) · M NOTA(S)", e as notas não inflam o contador de falhas.
+
+### Alterado
+- **Acessibilidade:** EQ com bandas ajustáveis pelo TalkBack; botões −/+ com nome; alvos de 48 dp no EQ, nos botões TOCAR/ALEATÓRIO e na QUEUE; seek e volume com semântica de controle deslizante.
+- **Backup:** saíram as exclusões legadas do desktop-sync. Fila e logs continuam fora do backup.
+- **Migração:** nenhum dado é perdido ao atualizar da 1.7.2. Playlists, favoritos, configurações (tema, EQ, crossfade, shuffle e repeat) e histórico do yt-dlp são lidos normalmente. A fila não existia na 1.7.2, então a primeira abertura da 1.8 começa sem fila salva.
+
+### Corrigido
+- REPEAT ONE não marca mais "próxima" na QUEUE.
+- NEXT na última faixa em REPEAT ONE avisa FIM DA FILA.
+- Crossfade com REPEAT ONE não perde volume a cada repetição.
+- O aviso PULANDO FAIXA agora vem do player.
+- Versão com sufixo, como `-hotfix`, é comparada corretamente.
+- QUEUE e detalhes em paisagem.
+- O CMD.LOG cabe em telas de 360x640.
+
+### Conhecido
+Limitações desta versão, com correções previstas para a 1.8.1 ou mais adiante.
+- **Retomada pelo fone/BT com o app fechado:** em casos raros, quando uma faixa falha exatamente na checagem de 3 s, a retomada para e é preciso apertar PLAY de novo. Correção prevista na 1.8.1.
+- **PLAY seguido de PAUSE pelo fone com o app fechado** pode fechar o player e tirar a notificação pausada. Correção prevista na 1.8.1.
+- A12 (o controle não detecta desconexão) e A14 (custo de estado com filas muito grandes) não foram tratados.
+- **Re-download seletivo** (liberar só os arquivos apagados) não entrou: o histórico do yt-dlp não liga ID a arquivo. Só o botão LIMPAR HISTÓRICO entrou.
+- Um nome de playlist repetido com pasta contraditória pode casar a playlist errada. Não foi alterado para manter o contrato da 1.7.2.
+- Mudar shuffle ou repeat pela notificação ou pelo fone atualiza o botão SHUF, mas não registra a linha no CMD.LOG.
+- A UI inteira é escalada em telas menores e em paisagem. Alvos de 48 dp só onde foi pedido (TOCAR/ALEATÓRIO, EQ, QUEUE); o resto do app segue como na 1.7.2.
+- No Android 14 (API 34), estourar o limite diário de download em segundo plano (~6 h) faz o sistema parar o app. O aviso só existe a partir da API 35.
+- Desempenho de rolagem da QUEUE nova: dentro do ruído do emulador; medição em aparelho físico pendente.
+- Caminho de download validado só em arm64 e em aparelho.
+- Fone e Bluetooth validados só em aparelho.
+- Foco de áudio negado e MediaStore desatualizado foram provados só por teste Robolectric, não no aparelho.
+- Dívida do vigia (3 s): a decisão "inativo -> encerrar" não tem a tolerância de 2 re-checagens. Se o prazo cair num IDLE passageiro, uma retomada legítima pode ser encerrada, e basta apertar PLAY de novo. Sem crash; janela de milissegundos.
+- Tempo em BUFFERING ao pular várias faixas ausentes seguidas, sem indicação visual.
+- Alvos de 44,6 dp em paisagem.
+- QUEUE em paisagem com a coluna esquerda vazia.
+- Botão ON/OFF do EQ com área de toque menor que 48 dp.
+- SD desmontado e remontado com os mesmos IDs: coberto por teste automático, não reproduzível no emulador.
+
 ## [1.7.2] - 2026-12-07
 
 ### Corrigido
