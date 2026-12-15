@@ -150,7 +150,7 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
     fun setVolume(f: Float) = player.setVolume(f)
     fun toggleMute() = player.toggleMute()
     fun playIndex(i: Int) = player.seekToIndex(i)
-    fun shuffleQueue() = player.shuffleQueue()
+    fun reshuffle() = player.reshuffle()
     fun clearQueue() = player.clearQueue()
     fun play() = player.play()
 

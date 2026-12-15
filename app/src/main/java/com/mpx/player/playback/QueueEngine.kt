@@ -106,14 +106,28 @@ class QueueEngine(
         val n = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (n < 2 || cur !in 0 until n) return
+        val eff = effectiveOrds(ords())
         val order = originalOrder(ords(), cur)
         val k = order.indexOf(cur)
         val lap = player.getMediaItemAt(cur).lap()
-        fun item(old: Int) = player.getMediaItemAt(old).let { it.withKeys(it.ord(), lap) }
+        fun item(old: Int) = player.getMediaItemAt(old).withKeys(eff[old], lap)
         val before = (0 until k).map { item(order[it]) }
         val after = (k + 1 until order.size).map { item(order[it]) }
         player.replaceMediaItems(cur + 1, n, after)
         player.replaceMediaItems(0, cur, before)
+    }
+
+    /**
+     * Entrada sem chave de ordem original que NÃO é a atual (ex.: a que tocava sem chave quando o
+     * shuffle ligou) recebe a chave efetiva dela. A atual nunca é substituída (cortaria o áudio).
+     */
+    private fun keyMissing(cur: Int) {
+        val ords = ords()
+        if (ords.withIndex().none { (i, o) -> i != cur && o.isNaN() }) return
+        val eff = effectiveOrds(ords)
+        for (i in ords.indices) {
+            if (i != cur && ords[i].isNaN()) player.replaceMediaItem(i, player.getMediaItemAt(i).let { it.withKeys(eff[i], it.lap()) })
+        }
     }
 
     /** Estado das voltas do REPEAT ALL com shuffle. Idempotente. */
@@ -121,6 +135,7 @@ class QueueEngine(
         val n = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (n == 0 || cur !in 0 until n) return
+        if (player.shuffleModeEnabled) keyMissing(cur)
         val laps = laps()
         val lapsMode = player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL
         if (!lapsMode) {
@@ -134,10 +149,12 @@ class QueueEngine(
             return maintain()
         }
         if (cur == n - 1) {
-            val src = lapToAppend(ords(), laps, cur, random)
+            val ords = ords()
+            val src = lapToAppend(ords, laps, cur, random)
             if (src.isNotEmpty()) {
+                val eff = effectiveOrds(ords)
                 val lap = laps[cur] + 1
-                player.addMediaItems(n, src.map { player.getMediaItemAt(it).let { m -> m.withKeys(m.ord(), lap) } })
+                player.addMediaItems(n, src.map { player.getMediaItemAt(it).withKeys(eff[it], lap) })
             }
         }
     }

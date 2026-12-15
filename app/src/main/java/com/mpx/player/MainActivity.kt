@@ -267,7 +267,7 @@ private fun MainContent(
             player,
             QueueActions(
                 pick = playerVm::playIndex,
-                shuffle = playerVm::shuffleQueue,
+                shuffle = playerVm::reshuffle,
                 clear = playerVm::clearQueue,
                 play = { playerVm.play(); onTab(Tab.PLAY) },
                 openLibrary = { onTab(Tab.LIB) },

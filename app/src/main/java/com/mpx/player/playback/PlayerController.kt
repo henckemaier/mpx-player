@@ -6,6 +6,10 @@ import android.content.Context
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.MediaMetadata
@@ -33,7 +37,7 @@ enum class RepeatMode { OFF, ALL, ONE }
 
 data class PlayerState(
     val connected: Boolean = false,
-    /** IDs MediaStore da fila, na ordem da TIMELINE (com shuffle ligado não é a ordem de reprodução). */
+    /** IDs MediaStore da fila na ORDEM REAL DE REPRODUÇÃO (1.8: o shuffle reordena a lista de verdade). */
     val queue: List<Long> = emptyList(),
     val index: Int = -1,
     /** Próximo índice segundo o player (shuffle/repeat ALL inclusos); -1 = fim da fila. */
@@ -65,8 +69,6 @@ class PlayerController(
     private var ticker: Job? = null
     /** A13: último comando dado antes de o MediaController conectar; roda assim que conectar. */
     private val pending = PendingCommand<MediaController>()
-    /** Espelho do contador de pulos do PlaybackService (mesma regra, mesmos eventos) p/ o aviso (B2). */
-    private var skipCount = 0
     private val audio = context.getSystemService(AudioManager::class.java)
 
     private val _state = MutableStateFlow(PlayerState())
@@ -87,12 +89,7 @@ class PlayerController(
         override fun onPlayerError(error: PlaybackException) {
             val msg = playbackErrorMessage(error.errorCode)
             _state.update { it.copy(error = reducePlayerError(it.error, PlayerErrorEvent.ERROR, msg)) }
-            // A2: o PlaybackService pula a faixa (até MAX_CONSECUTIVE_SKIPS); deixa rastro no CMD.LOG,
-            // porque o erro em si some quando a próxima começa a tocar.
-            if (nextSkipAllowed(skipCount, error.errorCode, controller?.hasNextMediaItem() == true)) {
-                skipCount++
-                _notices.tryEmit("> $msg · PULANDO FAIXA")
-            }
+            // A2/N3: o aviso "PULANDO FAIXA" vem do PlaybackService (CMD_SKIPPED), que é quem pula.
             // errorCodeName (ex.: ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) não é minificado pelo R8,
             // ao contrário do nome da classe; a causa original segue no stack.
             // record faz I/O (append + releitura p/ contagem, até ~256 KB): fora da main thread.
@@ -105,11 +102,27 @@ class PlayerController(
         // Ver reducePlayerError (reteste da Lupa: a mensagem sumia da tela).
     }
 
+    /** N3: o service avisa quando pula uma faixa com erro (deixa rastro no CMD.LOG). */
+    private val sessionListener = object : MediaController.Listener {
+        override fun onCustomCommand(
+            controller: MediaController,
+            command: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (command.customAction == CMD_SKIPPED) {
+                _notices.tryEmit("> ${args.getString(SKIP_MSG).orEmpty()} · PULANDO FAIXA")
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
     fun connect() {
         if (controller != null || connecting?.isActive == true) return
         connecting = scope.launch {
             val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-            val c = runCatching { MediaController.Builder(context, token).buildAsync().await() }.getOrNull()
+            val c = runCatching {
+                MediaController.Builder(context, token).setListener(sessionListener).buildAsync().await()
+            }.getOrNull()
             if (c == null) {
                 // B5: sem isso o comando pendente sumia em silêncio. Ele continua guardado e o
                 // próximo toque tenta conectar de novo (connecting terminou).
@@ -155,7 +168,6 @@ class PlayerController(
                 },
             )
         }
-        if (c.isPlaying) skipCount = 0
         if (c.isPlaying) startTicker() else ticker?.cancel()
     }
 
@@ -174,7 +186,8 @@ class PlayerController(
         // Só URIs locais: entrada remota antiga (http://... do desktop-sync da 1.7.0) é pulada.
         val (queue, start) = playableQueue(tracks, startIndex) { it.uri.scheme }
         if (queue.isEmpty()) return
-        val items = queue.map { it.toMediaItem() }
+        // 1.8: chave da ordem original = posição na lista escolhida (o shuffle reordena de verdade).
+        val items = queue.mapIndexed { i, t -> t.toMediaItem().withKeys(i.toDouble(), 0) }
         withController { c ->
             _state.update { it.copy(sourceLabel = label, error = null) }
             // A4 (decisão 1): NÃO desliga mais o shuffle. Com ele ligado, o PlaybackService põe a
@@ -208,8 +221,8 @@ class PlayerController(
 
     fun next() = withController { c ->
         clearErrorByUser()
-        // L5: NEXT na última com repeat OFF não fazia nada nem avisava.
-        if (shouldAnnounceEndOfQueue(c.mediaItemCount, c.hasNextMediaItem(), c.repeatMode)) {
+        // L5/B4: NEXT na última (repeat OFF ou ONE) não fazia nada nem avisava.
+        if (shouldAnnounceEndOfQueue(c.mediaItemCount, c.hasNextMediaItem())) {
             _notices.tryEmit("> FIM DA FILA")
         }
         c.seekToNext()
@@ -241,17 +254,22 @@ class PlayerController(
         }
     }
 
-    /** Embaralha a fila mantendo a faixa atual no topo e sem interromper a reprodução. */
-    fun shuffleQueue() {
+    /**
+     * REEMBARALHAR (A7: só existe com o shuffle ligado): sorteia de novo as PRÓXIMAS da volta atual,
+     * numa troca só (A8: replaceMediaItems, sem "piscar"). Histórico e faixa atual não mudam.
+     */
+    fun reshuffle() {
         val c = controller ?: return
-        val n = c.mediaItemCount
-        if (n < 2) return
+        if (!c.shuffleModeEnabled) return
         val cur = c.currentMediaItemIndex
-        if (cur != 0) c.moveMediaItem(cur, 0)
-        val order = (1 until n).shuffled()
-        val items = order.map { c.getMediaItemAt(it) }
-        c.removeMediaItems(1, n)
-        c.addMediaItems(1, items)
+        val n = c.mediaItemCount
+        if (cur !in 0 until n) return
+        val lap = c.getMediaItemAt(cur).lap()
+        var end = cur + 1
+        while (end < n && c.getMediaItemAt(end).lap() == lap) end++
+        if (end - cur - 1 < 2) return
+        val items = (cur + 1 until end).map { c.getMediaItemAt(it) }.shuffled()
+        c.replaceMediaItems(cur + 1, end, items)
     }
 
     /** Remove tudo da fila exceto a faixa atual. */

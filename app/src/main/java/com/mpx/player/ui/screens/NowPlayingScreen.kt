@@ -181,7 +181,6 @@ internal fun nextLineText(
 ): String? {
     if (queueSize <= 0) return null
     val head = "▸ PRÓXIMA: "
-    if (shuffle) return head + "(ALEATÓRIA)"
     if (repeat == RepeatMode.ONE) return head + "REPETE ESTA FAIXA"
     if (nextIndex !in 0 until queueSize) return head + "— FIM DA FILA"
     val nn = "%02d".format(nextIndex + 1)

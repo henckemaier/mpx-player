@@ -48,28 +48,26 @@ class QueuePureFunctionsTest {
     // ---------------------------------------------------------------- shouldAnnounceEndOfQueue (L5)
 
     @Test fun `NEXT na ultima com repeat OFF avisa FIM DA FILA`() =
-        assertTrue(shouldAnnounceEndOfQueue(10, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
+        assertTrue(shouldAnnounceEndOfQueue(10, hasNext = false))
 
     @Test fun `com proxima nao avisa`() {
         for (r in listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL))
-            assertFalse(shouldAnnounceEndOfQueue(10, hasNext = true, repeatMode = r))
+            assertFalse(shouldAnnounceEndOfQueue(10, hasNext = true))
     }
 
     @Test fun `fila vazia nao avisa`() {
-        assertFalse(shouldAnnounceEndOfQueue(0, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
-        assertFalse(shouldAnnounceEndOfQueue(-1, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
+        assertFalse(shouldAnnounceEndOfQueue(0, hasNext = false))
+        assertFalse(shouldAnnounceEndOfQueue(-1, hasNext = false))
     }
 
     @Test fun `fila de uma faixa sem proxima avisa`() =
-        assertTrue(shouldAnnounceEndOfQueue(1, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
+        assertTrue(shouldAnnounceEndOfQueue(1, hasNext = false))
 
-    @Test fun `constante 1 usada pela funcao e mesmo REPEAT_MODE_ONE do Media3`() {
-        assertEquals(1, Player.REPEAT_MODE_ONE)
-        assertFalse(shouldAnnounceEndOfQueue(10, hasNext = false, repeatMode = Player.REPEAT_MODE_ONE))
-    }
+    @Test fun `B4 - REPEAT ONE na ultima tambem avisa (NEXT nao fica mudo)`() =
+        assertTrue(shouldAnnounceEndOfQueue(10, hasNext = false))
 
     @Test fun `repeat ALL sem proxima (so em fila vazia do Media3) nao quebra`() =
-        assertTrue(shouldAnnounceEndOfQueue(3, hasNext = false, repeatMode = Player.REPEAT_MODE_ALL))
+        assertTrue(shouldAnnounceEndOfQueue(3, hasNext = false))
 
     // ---------------------------------------------------------------- firstWindowToRestart (A9)
 

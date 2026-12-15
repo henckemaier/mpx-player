@@ -3,6 +3,7 @@ package com.mpx.player.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -13,6 +14,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.mpx.player.MainActivity
@@ -118,7 +120,12 @@ class PlaybackService : MediaSessionService() {
             // A2: faixa apagada/ilegível não trava mais a fila; pula até MAX_CONSECUTIVE_SKIPS seguidas.
             override fun onPlayerError(error: PlaybackException) {
                 if (!nextSkipAllowed(consecutiveSkips, error.errorCode, player.hasNextMediaItem())) return
-                consecutiveSkips++
+                setSkips(consecutiveSkips + 1)
+                // N3: o aviso "PULANDO FAIXA" sai daqui (fonte única), não de um contador espelho.
+                session?.broadcastCustomCommand(
+                    SessionCommand(CMD_SKIPPED, Bundle.EMPTY),
+                    Bundle().apply { putString(SKIP_MSG, playbackErrorMessage(error.errorCode)) },
+                )
                 // Fora do callback do erro (o player acabou de ir p/ IDLE); mesma thread (Main).
                 scope.launch(Dispatchers.Main) {
                     if (!player.hasNextMediaItem()) return@launch
@@ -129,7 +136,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) consecutiveSkips = 0
+                if (isPlaying && consecutiveSkips != 0) setSkips(0)
             }
         })
         scope.launch { fadeLoop(player) }
@@ -165,6 +172,12 @@ class PlaybackService : MediaSessionService() {
                 )
             })
             .build()
+    }
+
+    /** N3: contador de pulos seguidos, exposto nos extras da sessão. */
+    private fun setSkips(n: Int) {
+        consecutiveSkips = n
+        session?.setSessionExtras(Bundle().apply { putInt(EXTRA_SKIPS, n) })
     }
 
     /** Crossfade simplificado: fade-out nos últimos 4 s e fade-in no início da próxima faixa. */

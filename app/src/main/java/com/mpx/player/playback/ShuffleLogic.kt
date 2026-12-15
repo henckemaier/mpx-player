@@ -19,11 +19,16 @@ fun nextSkipAllowed(consecutive: Int, errorCode: Int, hasNext: Boolean): Boolean
     hasNext && consecutive < MAX_CONSECUTIVE_SKIPS && shouldSkipOnError(errorCode)
 
 /**
- * L5: NEXT deve avisar "> FIM DA FILA"? Fila não vazia, sem próxima e fora do REPEAT ONE
- * ([repeatMode] = Player.REPEAT_MODE_*, 1 = ONE). PURO.
+ * L5/B4: NEXT deve avisar "> FIM DA FILA"? Fila não vazia e sem próxima. Vale também no REPEAT ONE
+ * (o NEXT na última não fazia nada e não avisava, B4); o REPEAT ALL sempre tem próxima. PURO.
  */
-fun shouldAnnounceEndOfQueue(count: Int, hasNext: Boolean, repeatMode: Int): Boolean =
-    count > 0 && !hasNext && repeatMode != 1
+fun shouldAnnounceEndOfQueue(count: Int, hasNext: Boolean): Boolean = count > 0 && !hasNext
+
+/** N3: comando que o PlaybackService transmite ao pular uma faixa com erro (arg [SKIP_MSG]). */
+const val CMD_SKIPPED = "mpx.skipped"
+const val SKIP_MSG = "msg"
+/** N3: extras da sessão com o contador de pulos seguidos do service (fonte única). */
+const val EXTRA_SKIPS = "mpx.skips"
 
 /**
  * A9: índice onde o PLAY recomeça com a fila terminada: a 1ª da ordem embaralhada com shuffle

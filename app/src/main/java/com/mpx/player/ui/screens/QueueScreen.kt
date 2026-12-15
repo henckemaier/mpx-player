@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mpx.player.playback.RepeatMode
 import com.mpx.player.ui.PlayerUi
 import com.mpx.player.ui.components.Cover
 import com.mpx.player.ui.components.DashedDivider
@@ -145,7 +146,8 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
         itemsIndexed(ui.queue, key = { i, entry -> "$i:${entry.id}" }) { i, entry ->
             val tr = entry.track
             val cur = i == ui.index
-            val isNext = !ui.shuffle && i == ui.nextIndex && i != ui.index
+            // 1.8: a lista é a ordem real, então a marca vale com shuffle; no REPEAT ONE não há "próxima" (L1).
+            val isNext = ui.repeat != RepeatMode.ONE && i == ui.nextIndex && i != ui.index
             val fg = when {
                 cur -> c.onAccent
                 i < ui.index -> c.dim
@@ -174,7 +176,7 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
                 Txt(if (tr == null) "--:--" else formatTime(tr.durationMs), Modifier.width(52.dp), size = 12.sp, color = fg, align = TextAlign.End)
             }
             DashedDivider()
-            if (cur && !ui.shuffle && i < ui.queue.lastIndex) {
+            if (cur && i < ui.queue.lastIndex) {
                 Txt("── A SEGUIR ──", Modifier.fillMaxWidth().padding(vertical = 4.dp), size = 10.sp, color = c.dim, align = TextAlign.Center)
             }
         }
@@ -202,7 +204,8 @@ private fun QueueButtons(ui: PlayerUi, actions: QueueActions) {
     }
     Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val m = Modifier.weight(1f).fillMaxHeight()
-        TextButton("SHUFFLE", m, onClick = actions.shuffle)
+        // A7: um shuffle só (o do player). Aqui só REEMBARALHAR, e só com ele ligado.
+        if (ui.shuffle) TextButton("REEMBARALHAR", m, onClick = actions.shuffle)
         TextButton(if (confirming) "CONFIRMAR?" else "CLEAR", m, filled = confirming) {
             if (confirming) {
                 confirming = false
