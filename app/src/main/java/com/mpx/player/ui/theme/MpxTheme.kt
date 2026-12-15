@@ -1,5 +1,7 @@
 package com.mpx.player.ui.theme
 
+import androidx.compose.ui.unit.dp
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -98,6 +100,12 @@ val LocalMpx = staticCompositionLocalOf {
 /** True quando a tela está deitada; definido no shell e lido pelas telas para o layout de paisagem. */
 val LocalLandscape = staticCompositionLocalOf { false }
 
+/**
+ * N-2: fator k com que o app encolhe a UI inteira em telas menores (MainActivity). 48.dp na UI
+ * escalada vira 48*k dp reais; use [touchDp] onde o alvo de toque PRECISA ter 48 dp reais.
+ */
+val LocalUiScale = staticCompositionLocalOf { 1f }
+
 @Composable
 fun MpxTheme(settings: UserSettings, content: @Composable () -> Unit) {
     val style = remember(settings) {
@@ -124,4 +132,8 @@ object Mpx {
     val style: MpxStyle @Composable get() = LocalMpx.current
     val colors: MpxColors @Composable get() = LocalMpx.current.c
     val landscape: Boolean @Composable get() = LocalLandscape.current
+
+    /** N-2: [dp] reais (desfaz a escala global da UI), p/ alvos de toque mínimos de 48 dp. */
+    @Composable
+    fun touchDp(dp: androidx.compose.ui.unit.Dp = 48.dp): androidx.compose.ui.unit.Dp = dp / LocalUiScale.current
 }

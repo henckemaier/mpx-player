@@ -64,7 +64,7 @@ class QueueViaControllerTest {
             c.setMediaItems((1..8).map { item(it, it - 1.0) }, 5, 0)
             c.prepare(); c.play()
             idle()
-            TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY)
+            waitState(player, Player.STATE_READY)
             idle()
             assertEquals("6", player.currentMediaItem!!.mediaId)
             assertEquals(0, player.currentMediaItemIndex)

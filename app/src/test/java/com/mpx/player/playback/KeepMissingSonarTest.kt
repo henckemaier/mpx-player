@@ -38,7 +38,7 @@ class KeepMissingSonarTest {
         val p = TestExoPlayerBuilder(ApplicationProvider.getApplicationContext()).setClock(FakeClock(true))
             .setMediaSourceFactory(FakeMediaSourceFactory()).build().also { players += it }
         p.setMediaItems(r.items, r.index, r.positionMs); p.prepare()
-        TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_READY); settle()
+        waitState(p, Player.STATE_READY); settle()
         return p
     }
 

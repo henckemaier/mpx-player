@@ -57,7 +57,7 @@ class QueueEngineSonar2Test {
         engine.newPlaylistPending = fresh
         player.setMediaItems((1..n).map { item(it, keyed) }, start, 0L)
         player.prepare()
-        TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY)
+        waitState(player, Player.STATE_READY)
         settle()
     }
 
@@ -121,7 +121,7 @@ class QueueEngineSonar2Test {
         resetPlayer()
         engine.newPlaylistPending = false
         player.setMediaItems((1..8).map { item(it, keyed = it % 2 == 0) }, 2, 0L)
-        player.prepare(); TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY); settle()
+        player.prepare(); waitState(player, Player.STATE_READY); settle()
         player.shuffleModeEnabled = true; settle()
         assertEquals((1..8).toList(), ids().sorted())
         player.shuffleModeEnabled = false; settle()

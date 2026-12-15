@@ -61,7 +61,7 @@ class QueuePersistenceTest {
         val e1 = QueueEngine(p1, Random(7)).also { it.attach() }
         p1.playlistMetadata = labelMetadata("/playlists/rock")
         p1.setMediaItems((1L..8L).map { item(it, it - 1.0) }, 2, 0)
-        p1.prepare(); TestPlayerRunHelper.runUntilPlaybackState(p1, Player.STATE_READY); settle()
+        p1.prepare(); waitState(p1, Player.STATE_READY); settle()
         p1.repeatMode = Player.REPEAT_MODE_ALL
         p1.shuffleModeEnabled = true; settle()
         p1.seekTo(4, 1234); settle()
@@ -115,7 +115,7 @@ class QueuePersistenceTest {
         p.repeatMode = Player.REPEAT_MODE_ONE
         p.repeatMode = Player.REPEAT_MODE_ALL
         // onEvents chega por mensagem do player (relógio falso): espera ela e o debounce.
-        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil {
+        waitUntil {
             ts.advanceTimeBy(20); ts.runCurrent(); saved.isNotEmpty()
         }
         ts.advanceTimeBy(500); ts.runCurrent(); settle()
@@ -186,7 +186,7 @@ class QueuePersistenceTest {
         val sv = QueueSaver(p, ts, { 5L }, { out += it }, debounceMs = 10)
         sv.attach()
         p.setMediaItems(r.items, r.index, r.positionMs); sv.keepMissingFrom(r)
-        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil {
+        waitUntil {
             ts.advanceTimeBy(20); ts.runCurrent(); out.isNotEmpty()
         }
         // Grava o arquivo ORIGINAL (6 faixas), com o índice apontando p/ a mesma faixa (4).
@@ -194,7 +194,7 @@ class QueuePersistenceTest {
         assertEquals(4L, out.last().items[out.last().index].id)
         // O usuário mexe na fila: a partir daí vale a fila real.
         p.removeMediaItem(0)
-        androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil {
+        waitUntil {
             ts.advanceTimeBy(20); ts.runCurrent(); out.last().items.size == 3
         }
         assertEquals(listOf(3L, 4L, 6L), out.last().items.map { it.id })
@@ -226,5 +226,23 @@ class QueuePersistenceTest {
         sv.enabled = true
         p.removeMediaItem(2); settle()
         assertEquals(listOf(1L, 3L), sv.finalSnapshot()!!.items.map { it.id })
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun `N-1 - pausar grava ja (sem esperar o debounce), para force-stop logo depois`() {
+        val p = newPlayer()
+        val ts = kotlinx.coroutines.test.TestScope()
+        val out = mutableListOf<SavedQueue>()
+        val sv = QueueSaver(p, ts, { 1L }, { out += it }, debounceMs = 60_000)
+        sv.attach()
+        p.setMediaItems((1L..3L).map { item(it, it.toDouble()) })
+        p.prepare(); waitState(p, Player.STATE_READY)
+        p.play()
+        waitUntil { p.isPlaying }
+        out.clear()
+        p.pause()
+        waitUntil { ts.runCurrent(); out.isNotEmpty() }
+        assertEquals(listOf(1L, 2L, 3L), out.last().items.map { it.id }) // debounce de 60 s NÃO foi esperado
+        sv.detach()
     }
 }
