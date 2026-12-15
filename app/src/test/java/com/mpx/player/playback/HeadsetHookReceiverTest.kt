@@ -223,15 +223,21 @@ class HeadsetHookReceiverTest {
         assertNotNull(delivered)
         val controller = Robolectric.buildService(PlaybackService::class.java, delivered)
         try {
-            val service = controller.create().startCommand(0, 1).get()
+            val service = controller.create().get()
+            // onStartCommand DIRETO (não controller.startCommand): o ServiceController drena o looper
+            // principal logo depois, o que já roda a tecla postada pelo Media3 e, se o IO da retomada
+            // terminar dentro dessa drenagem, a camada B desarma o vigia ANTES da asserção (corrida
+            // vista no CI do merge do #31). Assim o estado é lido antes de qualquer tarefa postada.
+            service.onStartCommand(delivered, 0, 1)
             assertEquals("tecla arma o vigia", MediaButtonWatchdog.State.ARMED, service.watchdog.state)
             val looper = shadowOf(Looper.getMainLooper())
             looper.idleFor(1, TimeUnit.SECONDS) // espera de duplo toque do Media3 (~300 ms); vigia = 3 s
             val shadow = shadowOf(service)
             // Sem avançar o relógio virtual (o vigia não pode ser o autor da parada): só o IO real.
             waitUntilRealTime { looper.idle(); shadow.isStoppedBySelf }
-            assertTrue("parou pela camada B (onPlaybackResumption rodou)", shadow.isStoppedBySelf)
-            assertEquals("camada B desarmou o vigia", MediaButtonWatchdog.State.IDLE, service.watchdog.state)
+            fun diag() = "vigia=${service.watchdog.state} parou=${shadow.isStoppedBySelf} fgId=${shadow.lastForegroundNotificationId} log=[${app.container.crashLog.readAll()}]"
+            assertTrue("parou pela camada B (onPlaybackResumption rodou) em ${TEST_WAIT_MS} ms reais: ${diag()}", shadow.isStoppedBySelf)
+            assertEquals("camada B desarmou o vigia: ${diag()}", MediaButtonWatchdog.State.IDLE, service.watchdog.state)
             waitUntilRealTime { looper.idle(); app.container.crashLog.readAll().contains("SEM FILA RESTAURAVEL (porTecla=true)") }
             val log = app.container.crashLog.readAll()
             assertTrue("onPlaybackResumption rodou por tecla: $log", log.contains("SEM FILA RESTAURAVEL (porTecla=true)"))
