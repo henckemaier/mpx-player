@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,29 +62,49 @@ fun EqScreen(eq: EqSettings, selected: Int, actions: EqActions) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(0.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 EqHeader(eq, actions)
-                EqPresetRow(eq, actions)
-                EqBandInfo(eq, selected)
-                EqBands(eq, selected, actions)
+                // Mesmo mecanismo do retrato: com o cabeçalho em 48 dp a coluna passa de ~360 dp.
+                EqScrollArea {
+                    EqPresetRow(eq, actions)
+                    EqBandInfo(eq, selected)
+                    EqBands(eq, selected, actions)
+                }
             }
             Column(Modifier.weight(0.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                EqPreamp(eq, actions)
-                EqEffects(eq, actions)
-                Spacer(Modifier.weight(1f))
+                EqScrollArea { EqPreamp(eq, actions); EqEffects(eq, actions) }
                 EqButtons(actions)
             }
         }
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             EqHeader(eq, actions)
-            EqPresetRow(eq, actions)
-            EqBandInfo(eq, selected)
-            EqBands(eq, selected, actions)
-            EqPreamp(eq, actions)
-            EqEffects(eq, actions)
-            Spacer(Modifier.weight(1f))
+            EqScrollArea {
+                EqPresetRow(eq, actions)
+                EqBandInfo(eq, selected)
+                EqBands(eq, selected, actions)
+                EqPreamp(eq, actions)
+                EqEffects(eq, actions)
+            }
             EqButtons(actions)
         }
     }
+}
+
+/**
+ * 1.8 (Lupa, 360x640): com os alvos de 48 dp o conteúdo passa da altura em tela baixa e o antigo
+ * Spacer(weight) espremia a ÚLTIMA fileira (RESET/SAVE com 1 px, inalcançáveis). Agora o cabeçalho
+ * e RESET/SAVE ficam FIXOS e só o meio rola. Em tela alta nada muda: o conteúdo fica no topo e os
+ * botões no rodapé, como antes. O cabeçalho fica FORA da área rolável porque o glow dele desenha
+ * fora dos limites e o verticalScroll recorta o conteúdo. Arrastar uma banda NÃO rola: o
+ * pointerInput da banda consome cada movimento antes do scroll (que só começa após o touch slop com
+ * evento não consumido). Rolar fora das bandas funciona normalmente.
+ */
+@Composable
+private fun ColumnScope.EqScrollArea(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content,
+    )
 }
 
 @Composable
