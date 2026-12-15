@@ -71,7 +71,7 @@ class AlbumPlayModesSonarTest {
             // Estado anterior: fila antiga de 5 (ids 101..105) tocando a 102, com os modos pedidos.
             c.shuffleModeEnabled = preShuffle; c.repeatMode = repeat
             c.setMediaItems((101..105).map { item(it, (it - 101).toDouble()) }, 1, 0); c.prepare(); c.play(); idle()
-            TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY); idle()
+            waitState(player, Player.STATE_READY); idle()
             val oldIds = ids().toSet(); val oldCur = player.currentMediaItem!!.mediaId
 
             val snaps = mutableListOf<Snap>(); val transitions = mutableListOf<String>()
@@ -90,7 +90,7 @@ class AlbumPlayModesSonarTest {
             if (interleave) idle()
             c.setMediaItems((1..n).map { item(it, it - 1.0) }, chosen, 0L); c.prepare(); c.play()
             idle()
-            TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY); idle()
+            waitState(player, Player.STATE_READY); idle()
 
             // Estado final
             assertEquals("$tag shuffle", newShuffle, player.shuffleModeEnabled)

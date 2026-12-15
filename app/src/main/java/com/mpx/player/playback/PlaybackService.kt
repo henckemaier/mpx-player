@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import com.mpx.player.data.SavedQueue
+import kotlinx.coroutines.withContext
 
 class PlaybackService : MediaSessionService() {
 
@@ -92,9 +94,13 @@ class PlaybackService : MediaSessionService() {
             try {
                 if (restored != null && player.mediaItemCount == 0 && !userChangedModes) {
                     applyRestored(player, eng, restored)
-                } else if (saved != null && !userChangedModes) {
-                    player.repeatMode = saved.repeatMode
-                    player.shuffleModeEnabled = saved.shuffle
+                } else {
+                    // Diagnóstico (N-1): havia fila salva válida mas ela não foi aplicada.
+                    if (restored != null) noteRestore("IGNORADA (fila=${player.mediaItemCount}, userChangedModes=$userChangedModes)", restored)
+                    if (saved != null && !userChangedModes) {
+                        player.repeatMode = saved.repeatMode
+                        player.shuffleModeEnabled = saved.shuffle
+                    }
                 }
             } finally {
                 restoringModes = false
@@ -208,7 +214,20 @@ class PlaybackService : MediaSessionService() {
         val container = (application as MpxApp).container
         val saved = container.queueStore.load() ?: return null
         val tracks = container.mediaLookup.tracksFor(saved.items.map { it.id }.toSet())
-        return restoreQueue(saved, tracks)
+        val r = restoreQueue(saved, tracks)
+        // Diagnóstico (N-1, local no CrashLog, exportável em CFG): só em anomalia (fila podada/vazia).
+        if (r == null) noteRestore("NADA RESTAURADO (achadas ${tracks.size}/${saved.items.size})", null, saved)
+        else if (r.pruned) noteRestore("PODADA", r)
+        return r
+    }
+
+    /** N-1: registro local do que o arquivo tinha e do que foi restaurado (sem nomes de faixa). */
+    private suspend fun noteRestore(what: String, r: RestoredQueue?, savedIfNull: SavedQueue? = null) {
+        val s = r?.source ?: savedIfNull ?: return
+        val msg = "restore $what: salvas=${s.items.size} idx=${s.index} pos=${s.positionMs} shuffle=${s.shuffle} " +
+            "repeat=${s.repeat} salvoEm=${s.savedAt} -> restauradas=${r?.items?.size ?: 0} idx=${r?.index} pos=${r?.positionMs}"
+        val log = (application as MpxApp).container.crashLog
+        withContext(Dispatchers.IO) { log.record("QUEUE-RESTORE", QueueRestoreNote(msg)) }
     }
 
     /** Põe a fila restaurada no player SEM tocar e sem reordenar (já vem na ordem real). */
@@ -291,3 +310,6 @@ class PlaybackService : MediaSessionService() {
         const val FADE_IN_MS = 1_500L
     }
 }
+
+/** N-1: nota de diagnóstico (não é falha) gravada no log local. */
+private class QueueRestoreNote(message: String) : Exception(message)

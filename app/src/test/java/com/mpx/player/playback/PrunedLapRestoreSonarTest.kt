@@ -42,7 +42,7 @@ class PrunedLapRestoreSonarTest {
         val p = newPlayer(); val e = QueueEngine(p, Random(seed)).also { it.attach() }
         e.newPlaylistPending = false
         p.setMediaItems((1L..n).map { trackMediaItem(it, Uri.parse("fake://$it"), "T$it", "A", "B", 1L).withKeys(it - 1.0, 0) }, 0, 0)
-        p.prepare(); TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_READY); settle()
+        p.prepare(); waitState(p, Player.STATE_READY); settle()
         p.repeatMode = Player.REPEAT_MODE_ALL; settle()
         p.shuffleModeEnabled = true; settle()
         repeat(advance) { p.seekToNextMediaItem(); settle() }

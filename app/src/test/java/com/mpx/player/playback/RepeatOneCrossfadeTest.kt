@@ -44,7 +44,7 @@ class RepeatOneCrossfadeTest {
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.shuffleModeEnabled = true // com o motor novo ligado também
         player.prepare(); player.play()
-        repeat(5) { TestPlayerRunHelper.runUntilPositionDiscontinuity(player, Player.DISCONTINUITY_REASON_AUTO_TRANSITION) }
+        repeat(5) { waitDiscontinuity(player, Player.DISCONTINUITY_REASON_AUTO_TRANSITION) }
         assertEquals(5, repeats)
         assertTrue(player.isPlaying)
         assertEquals(Player.STATE_READY, player.playbackState)

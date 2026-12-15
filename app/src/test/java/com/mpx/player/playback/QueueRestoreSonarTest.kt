@@ -38,7 +38,7 @@ class QueueRestoreSonarTest {
             val n = 6
             val p1 = newPlayer(); val e1 = QueueEngine(p1, Random(stop)).also { it.attach() }
             p1.setMediaItems((1L..n).map { trackMediaItem(it, Uri.parse("fake://$it"), "T$it", "A", "B", 1L).withKeys(it - 1.0, 0) }, 0, 0)
-            p1.prepare(); TestPlayerRunHelper.runUntilPlaybackState(p1, Player.STATE_READY); settle()
+            p1.prepare(); waitState(p1, Player.STATE_READY); settle()
             p1.repeatMode = Player.REPEAT_MODE_ALL; settle()
             p1.shuffleModeEnabled = true; settle()
             repeat(stop) { p1.seekToNextMediaItem(); settle() }

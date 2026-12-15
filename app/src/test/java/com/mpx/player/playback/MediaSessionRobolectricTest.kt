@@ -46,7 +46,7 @@ class MediaSessionRobolectricTest {
             }
             player.setMediaItems(items)
             player.prepare()
-            TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY)
+            waitState(player, Player.STATE_READY)
             repeat(20) { shadowOf(Looper.getMainLooper()).idle() }
             assertEquals(3, controller.mediaItemCount)
             assertEquals("2", controller.getMediaItemAt(1).mediaId)

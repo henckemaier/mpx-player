@@ -55,7 +55,7 @@ class ExitPathsSonarTest {
         s.attach(); s.enabled = false
         p.repeatMode = r.repeat
         p.setMediaItems(r.items, r.index, r.positionMs); p.prepare()
-        TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_READY); settle()
+        waitState(p, Player.STATE_READY); settle()
         s.keepMissingFrom(r); s.enabled = true
         return p to s
     }

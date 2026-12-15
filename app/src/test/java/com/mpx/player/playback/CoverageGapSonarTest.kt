@@ -86,7 +86,7 @@ class CoverageGapSonarTest {
             val (p, e) = engineAndPlayer(n)
             e.newPlaylistPending = false
             p.setMediaItems((1..n).map { item(it) }, 0, 0L); p.prepare()
-            TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_READY); settle()
+            waitState(p, Player.STATE_READY); settle()
             p.repeatMode = Player.REPEAT_MODE_ALL; settle()
             p.shuffleModeEnabled = true; settle()
             val counts = IntArray(n + 1)
@@ -105,10 +105,10 @@ class CoverageGapSonarTest {
             e.newPlaylistPending = true
             p.shuffleModeEnabled = true; settle()
             p.setMediaItems((1..n).map { item(it) }, n / 2, 0L); p.prepare(); settle()
-            TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_READY); settle()
+            waitState(p, Player.STATE_READY); settle()
             val order = List(p.mediaItemCount) { p.getMediaItemAt(it).mediaId.toInt() }
             p.play()
-            TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_ENDED); settle()
+            waitState(p, Player.STATE_ENDED); settle()
             // Mesma conta do PlayerController.play(): primeira janela da ORDEM (embaralhada se ligado).
             val first = firstWindowToRestart(
                 isEmpty = p.currentTimeline.isEmpty,
