@@ -50,7 +50,7 @@ class MpxApp : Application() {
          * Contexto do processo para o MpxMediaButtonReceiver (checagem síncrona da fila salva no
          * onReceive). Setado no onCreate; null antes disso (o receiver trata null sem crash).
          */
-        @Volatile var appContext: Context? = null
+        @Volatile var appContext: Application? = null
             internal set
     }
 
@@ -61,7 +61,7 @@ class MpxApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        appContext = applicationContext
+        appContext = this
         val crashLog = CrashLog(
             dir = File(filesDir, "logs"),
             header = "MPX v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
