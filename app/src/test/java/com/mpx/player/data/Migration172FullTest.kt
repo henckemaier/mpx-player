@@ -23,7 +23,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
+import org.robolectric.annotation.Config
+import android.app.Application
 import org.junit.runner.RunWith
 import java.io.File
 
@@ -34,7 +37,15 @@ import java.io.File
  * `queue_state.json` corrompido (lixo, truncado, v=99) presente: nada do resto pode mudar.
  */
 @RunWith(AndroidJUnit4::class)
+// Sem o MpxApp: o onCreate dele dispara uma coroutine de IO (purgeLegacyDesktop/dropUngrantedLrcTree)
+// que abre e EDITA o config_sys pelo singleton em paralelo com este teste -> corrida intermitente
+// ("multiple DataStores active", e o dropUngrantedLrcTree poderia apagar o lrc_tree montado). O teste
+// só precisa de um Context; os repositórios são criados aqui.
+@Config(application = Application::class)
 class Migration172FullTest {
+
+    /** Ao fim: tira o registro/singleton deste teste (não vaza p/ a próxima classe do mesmo sandbox). */
+    @After fun releaseDataStore() = resetSettingsDataStoreSingleton()
 
     /**
      * `Context.dataStore` (preferencesDataStore) é um singleton por processo; no Robolectric o
