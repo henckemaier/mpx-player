@@ -178,13 +178,15 @@ data class MiniPlayerActions(val previous: () -> Unit, val toggle: () -> Unit, v
 @Composable
 private fun MiniPlayer(t: Track, playing: Boolean, a: MiniPlayerActions, onOpenPlayer: () -> Unit) {
     val c = Mpx.colors
-    Row(Modifier.fillMaxWidth().height(48.dp).background(c.accent), verticalAlignment = Alignment.CenterVertically) {
+    // N-7: 48 dp REAIS (a UI é escalada em paisagem/telas pequenas).
+    val t48 = Mpx.touchDp(48.dp)
+    Row(Modifier.fillMaxWidth().height(t48).background(c.accent), verticalAlignment = Alignment.CenterVertically) {
         Txt(
             "${if (playing) "▶" else "‖"} ${t.title.uppercase()} — ${t.artist.uppercase()}",
             Modifier.weight(1f).fillMaxHeight().tap(onClick = onOpenPlayer).padding(horizontal = 10.dp).wrapContentHeight(Alignment.CenterVertically),
             size = 12.sp, color = c.onAccent,
         )
-        val b = Modifier.width(48.dp).fillMaxHeight()
+        val b = Modifier.width(t48).fillMaxHeight()
         IconButton(MpxIcons.Prev, "Anterior", b, filled = true, border = c.accent, iconSize = 20.dp, onClick = a.previous)
         IconButton(
             if (playing) MpxIcons.Pause else MpxIcons.Play, if (playing) "Pausar" else "Tocar", b,
@@ -217,7 +219,8 @@ private fun DetailScaffold(
     buttons: (@Composable () -> Unit)?,
     list: @Composable (Modifier) -> Unit,
 ) {
-    val back = @Composable { TextButton("< VOLTAR", Modifier.height(48.dp), size = 11.sp, onClick = onBack) }
+    // N-7: VOLTAR com 48 dp REAIS.
+    val back = @Composable { TextButton("< VOLTAR", Modifier.height(Mpx.touchDp(48.dp)), size = 11.sp, onClick = onBack) }
     if (Mpx.landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(
