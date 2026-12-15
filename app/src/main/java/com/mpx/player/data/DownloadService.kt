@@ -100,11 +100,8 @@ class DownloadService : Service() {
     }
 
     private fun startForegroundCompat(n: Notification) {
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIFICATION_ID, n)
-        }
+        // minSdk 29: a sobrecarga com o tipo de FGS sempre existe.
+        startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
     }
 
     private fun acquireWakeLock() {
