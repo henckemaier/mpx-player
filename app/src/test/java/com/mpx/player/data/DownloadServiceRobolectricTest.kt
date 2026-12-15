@@ -11,14 +11,38 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 
 /** O serviço sobe em primeiro plano com notificação "MPX · ..." e botão CANCELAR. */
 @RunWith(AndroidJUnit4::class)
+// Único teste que precisa do MpxApp (usa (ctx as MpxApp).container); o padrão global é Application.
+@Config(application = com.mpx.player.MpxApp::class)
 class DownloadServiceRobolectricTest {
+
+    /**
+     * Este teste sobe o MpxApp, cujo onCreate lança uma coroutine de IO (purgeLegacyDesktop +
+     * dropUngrantedLrcTree) que abre o DataStore config_sys. Antes e depois: espera ela terminar
+     * (bootJob) e SÓ ENTÃO libera o singleton do DataStore (DataStoreSingletonRule.release), para
+     * nada ficar ativo no arquivo para a próxima classe do sandbox.
+     */
+    @Before fun waitBootThenReleaseDataStore() = joinBootAndRelease()
+
+    @After fun waitBootThenReleaseDataStoreAfter() = joinBootAndRelease()
+
+    private fun joinBootAndRelease() {
+        val app = ApplicationProvider.getApplicationContext<Context>() as com.mpx.player.MpxApp
+        // Falha rápido e com mensagem (withTimeout) em vez de cair no timeout do job do CI.
+        app.bootJob?.let { job -> runBlocking { withTimeout(30_000) { job.join() } } }
+        DataStoreSingletonRule.release()
+    }
 
     /** Downloader._state é privado: força o estado por reflexão (o Downloader real, do AppContainer). */
     private fun setDownloadState(ctx: Context, st: DownloadState) {

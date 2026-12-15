@@ -3,6 +3,7 @@ package com.mpx.player
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import androidx.annotation.VisibleForTesting
 import com.mpx.player.data.CoverArtLoader
 import com.mpx.player.data.CrashLog
 import com.mpx.player.data.Downloader
@@ -18,6 +19,7 @@ import com.mpx.player.data.UpdateRepository
 import com.mpx.player.playback.PlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
@@ -52,6 +54,11 @@ class MpxApp : Application() {
             internal set
     }
 
+    /** Job da coroutine de migração do onCreate, exposto SÓ para os testes esperarem por ela. */
+    @VisibleForTesting
+    internal var bootJob: Job? = null
+        private set
+
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
@@ -63,7 +70,7 @@ class MpxApp : Application() {
         container = AppContainer(this, crashLog)
         // Migração 1.7.0 -> 1.7.1 (desktop-sync removido): apaga token/pareamento e o índice do sync.
         // Fora da main thread; falha só vai p/ o log local (sem valores) e o app segue normalmente.
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        bootJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 val r = container.settings.purgeLegacyDesktop { e -> crashLog.record("MIGRACAO", e) }
                 // Só contagens/caminhos fixos (nunca valores): confirmação p/ QA via logcat.
