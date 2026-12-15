@@ -2,8 +2,10 @@ name: PR checks
 
 on:
   pull_request:
+  # So a integracao (release/**) roda no push; sub-branches rodam pelo pull_request (abra o PR,
+  # pode ser draft). Evita 2 runs por SHA (push + pull_request) e o dobro de downloads (HTTP 429).
   push:
-    branches-ignore: [main]
+    branches: [release/**]
   workflow_dispatch:
 
 concurrency:
@@ -26,6 +28,10 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Grava o cache do Gradle tambem em release/** (antes so na main): as deps de teste da
+          # 1.8 (Robolectric, media3-test-utils) nao existem na main e eram baixadas todo run.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
       # Robolectric (testes da 1.8) baixa o android-all (~150 MB) do Maven Central para
       # ~/.m2, fora do cache do Gradle: sem isto cada job baixa de novo (lento e sujeito a HTTP 429).
