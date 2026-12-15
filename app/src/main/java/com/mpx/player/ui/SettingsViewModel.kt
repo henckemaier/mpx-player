@@ -91,7 +91,7 @@ class SettingsViewModel(private val app: AppContainer) : ViewModel() {
     // ---- Downloader (YouTube Music → MP3 + letra + capa)
     val download = app.downloader.state
 
-    fun startDownload(url: String) = run { app.downloader.download(url) }
+    fun startDownload(url: String) = app.downloader.start(url)
     fun cancelDownload() = app.downloader.cancel()
     fun updateYtDlp() = run { app.downloader.updateEngine() }
     fun clearDownload() = app.downloader.reset()

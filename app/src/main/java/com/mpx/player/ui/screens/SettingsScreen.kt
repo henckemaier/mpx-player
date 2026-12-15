@@ -385,6 +385,25 @@ private fun DownloadBody(
     var url by rememberSaveable { mutableStateOf("") }
     val running = dl.running
 
+    // API 33+: pede POST_NOTIFICATIONS antes de baixar. Se negar, o download roda igual (só sem notificação).
+    val ctx = LocalContext.current
+    var pendingUrl by remember { mutableStateOf<String?>(null) }
+    val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pendingUrl?.let(onStart)
+        pendingUrl = null
+    }
+    fun go(u: String) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingUrl = u
+            askNotif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            onStart(u)
+        }
+    }
+
     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Txt("LINK DO YOUTUBE MUSIC (PLAYLIST / ÁLBUM / MÚSICA)", size = 11.sp, color = c.dim, maxLines = 2)
         Row(
@@ -420,7 +439,7 @@ private fun DownloadBody(
                 "> BAIXAR",
                 Modifier.fillMaxWidth().height(44.dp),
                 filled = url.isNotBlank(),
-            ) { if (url.isNotBlank()) onStart(url.trim()) }
+            ) { if (url.isNotBlank()) go(url.trim()) }
         }
 
         when (dl.status) {
