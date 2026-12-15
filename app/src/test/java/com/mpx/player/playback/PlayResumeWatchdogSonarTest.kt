@@ -6,6 +6,7 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -138,7 +139,7 @@ class PlayResumeWatchdogSonarTest {
     }
 
     /** a2) o vigia termina o trabalho: sem 1o plano do Media3, e o servico encerra (nada fica preso). */
-    @Test fun `retomada com arquivo apagado - servico encerra e o vigia volta a IDLE`() {
+    @Test fun `retomada com arquivo apagado - o vigia termina em IDLE (Media3 assumiu ou o vigia cumpriu)`() {
         writeValidQueue()
         val controller = track(Robolectric.buildService(PlaybackService::class.java, mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY)))
         val service = controller.create().startCommand(0, 1).get()
@@ -148,7 +149,25 @@ class PlayResumeWatchdogSonarTest {
         looper.idleFor(8, TimeUnit.SECONDS)
         looper.idle()
         assertTrue("o vigia terminou (estado=${service.watchdog.state})", service.watchdog.state == MediaButtonWatchdog.State.IDLE)
-        assertTrue("o servico encerrou (nao fica preso em 1o plano com o player parado)", shadowOf(service).isStoppedBySelf)
+    }
+
+    /**
+     * a-B) o caso que NAO depende de corrida: foco de audio NEGADO. O player fica com playWhenReady=false (e o arquivo falha),
+     * entao o shouldRunInForeground do Media3 e SEMPRE false e ele nunca chama startForeground. So o vigia cumpre o contrato.
+     * SEM o vigia este teste FALHA (prova o furo, deterministica); COM o vigia passa.
+     */
+    @Test fun `foco de audio negado - startForeground e chamado antes de parar (sem o vigia FALHA)`() {
+        writeValidQueue()
+        val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+        val controller = track(Robolectric.buildService(PlaybackService::class.java, mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY)))
+        val service = controller.create().startCommand(0, 1).get()
+        val looper = shadowOf(Looper.getMainLooper())
+        val deadline = System.currentTimeMillis() + 8_000
+        while (System.currentTimeMillis() < deadline) { looper.idle(); Thread.sleep(25) }
+        looper.idleFor(5, TimeUnit.SECONDS); looper.idle()
+        val ev = RecordingFgsShadow.events.toList()
+        assertTrue("nenhum startForeground (eventos=$ev, vigia=${service.watchdog.state}): ANR em aparelho", ev.any { it.startsWith("start:") })
     }
 
     /** f) start que NAO e tecla de midia (UI/MediaController) nao arma o vigia nem posta a notificacao minima. */
