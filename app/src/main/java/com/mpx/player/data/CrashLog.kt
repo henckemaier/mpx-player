@@ -82,8 +82,7 @@ class CrashLog(
             var entry = formatNote(tag, message, clock())
             val bytes = entry.toByteArray(Charsets.UTF_8).size
             if (file.exists() && file.length() + bytes > maxBytes) rotate()
-            if (!endsWithNewline(file)) entry = "
-" + entry
+            if (!endsWithNewline(file)) entry = "\n" + entry
             file.appendText(entry, Charsets.UTF_8)
             refresh()
         }
@@ -151,9 +150,7 @@ class CrashLog(
         fun formatNote(tag: String, message: String, timeMs: Long): String {
             val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getDefault() }
             val text = maskSecrets(message).lineSequence().joinToString(" ") { it.trim() }.take(DEFAULT_MAX_ENTRY_CHARS)
-            return NOTE_MARK + fmt.format(Date(timeMs)) + " [" + tag + "] " + text + "
-
-"
+            return NOTE_MARK + fmt.format(Date(timeMs)) + " [" + tag + "] " + text + "\n\n"
         }
 
         /** Formata um registro: linha de título + cabeçalho + stack trace completo (com causas). */
