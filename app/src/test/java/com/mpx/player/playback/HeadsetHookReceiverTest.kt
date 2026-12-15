@@ -182,7 +182,7 @@ class HeadsetHookReceiverTest {
         assertSame(src, keyOf(sent))
     }
 
-    @Test fun `onReceive real - 85, 126 com fila sobem intocados; 79 UP e 87 nao sobem`() {
+    @Test fun `onReceive real - 85, 126 com fila sobem intocados, 79 UP e 87 nao sobem`() {
         writeQueue()
         for (code in listOf(85, 126)) {
             val src = fullEvent(code)
