@@ -3,6 +3,7 @@ package com.mpx.player.playback
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.Looper
 import android.view.KeyEvent
@@ -11,8 +12,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mpx.player.MpxApp
 import com.mpx.player.data.DataStoreSingletonRule
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -75,7 +76,9 @@ class PlayResumeEmptyQueueTest {
         val service = controller.create().get()
         service.foregroundThenStop()
         val shadow = shadowOf(service)
-        assertNotNull("startForeground chamado", shadow.lastForegroundNotification)
+        // O Robolectric limpa lastForegroundNotification no stopForeground(REMOVE); o id e o tipo ficam.
+        assertEquals("startForeground chamado", FALLBACK_NOTIFICATION_ID, shadow.lastForegroundNotificationId)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, shadow.foregroundServiceType)
         assertTrue("saiu do 1º plano", shadow.isForegroundStopped)
         assertTrue("stopSelf", shadow.isStoppedBySelf)
         controller.destroy()
@@ -99,8 +102,8 @@ class PlayResumeEmptyQueueTest {
             val controller = Robolectric.buildService(PlaybackService::class.java, mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY))
             val service = controller.create().startCommand(0, 1).get()
             val shadow = shadowOf(service)
-            waitUntil { shadowOf(Looper.getMainLooper()).idle(); shadow.lastForegroundNotification != null && shadow.isStoppedBySelf }
-            assertNotNull("caso $conteudo: startForeground", shadow.lastForegroundNotification)
+            waitUntil { shadowOf(Looper.getMainLooper()).idle(); shadow.lastForegroundNotificationId != 0 && shadow.isStoppedBySelf }
+            assertTrue("caso $conteudo: startForeground", shadow.lastForegroundNotificationId != 0)
             assertTrue("caso $conteudo: encerrou", shadow.isStoppedBySelf)
             controller.destroy()
             DataStoreSingletonRule.release()
