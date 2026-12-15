@@ -7,4 +7,7 @@
     <exclude domain="file" path="sync_index.json" />
     <!-- 1.7.2 (E3): historico do yt-dlp e especifico do aparelho (arquivos baixados la). -->
     <exclude domain="file" path="ytdlp_archive.txt" />
+    <!-- 1.8: fila de reproducao (ids do MediaStore nao valem em outro aparelho). -->
+    <exclude domain="file" path="queue_state.json" />
+    <exclude domain="file" path="queue_state.json.tmp" />
 </full-backup-content>
