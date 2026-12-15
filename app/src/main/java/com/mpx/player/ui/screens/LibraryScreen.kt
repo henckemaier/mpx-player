@@ -64,6 +64,8 @@ import com.mpx.player.ui.components.MpxIcons
 import com.mpx.player.ui.components.PlaylistCover
 import com.mpx.player.ui.components.TextButton
 import com.mpx.player.ui.components.TouchBox
+import com.mpx.player.ui.components.UndoBar
+import com.mpx.player.ui.components.UndoUi
 import com.mpx.player.ui.components.minTouch
 import com.mpx.player.ui.components.Txt
 import com.mpx.player.ui.components.formatTime
@@ -72,7 +74,14 @@ import com.mpx.player.ui.components.tap
 import com.mpx.player.ui.theme.Mpx
 
 @Composable
-fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, mini: MiniPlayerActions, onOpenPlayer: () -> Unit) {
+fun LibraryScreen(
+    ui: LibraryUi,
+    player: PlayerUi,
+    vm: LibraryViewModel,
+    mini: MiniPlayerActions,
+    undo: UndoUi,
+    onOpenPlayer: () -> Unit,
+) {
     val c = Mpx.colors
     var dialog by remember { mutableStateOf<LibDialog?>(null) }
 
@@ -137,8 +146,8 @@ fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, mini: M
                     LibFilter.ARTISTAS -> ui.artists.isEmpty()
                     else -> ui.tracks.isEmpty()
                 } -> NoResults(ui.query) { vm.setQuery("") }
-                ui.filter == LibFilter.ALBUNS -> AlbumGrid(ui.albums, player.current?.albumId) { vm.openAlbum(it) }
-                ui.filter == LibFilter.ARTISTAS -> ArtistList(ui.artists) { vm.playArtist(it); onOpenPlayer() }
+                ui.filter == LibFilter.ALBUNS -> AlbumGrid(ui.albums, player.current?.albumId, onLong = { dialog = LibDialog.TracksMenu(it.title, it.tracks) }) { vm.openAlbum(it) }
+                ui.filter == LibFilter.ARTISTAS -> ArtistList(ui.artists, onLong = { dialog = LibDialog.TracksMenu(it.name, it.tracks) }) { vm.playArtist(it); onOpenPlayer() }
                 else -> TrackList(
                     ui.tracks, player.current?.id, ui.favoriteKeys,
                     onPlay = { i -> vm.playTrack(ui.tracks, i); onOpenPlayer() },
@@ -147,6 +156,7 @@ fun LibraryScreen(ui: LibraryUi, player: PlayerUi, vm: LibraryViewModel, mini: M
             }
         }
 
+        UndoBar(undo)
         if (player.queue.isNotEmpty()) player.current?.let { t -> MiniPlayer(t, player.isPlaying, mini, onOpenPlayer) }
     }
 
@@ -370,8 +380,9 @@ private fun PlaylistDetail(
 
 // ---------------------------------------------------------------- ÁLBUNS / ARTISTAS
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AlbumGrid(albums: List<Album>, playingAlbum: Long?, onPlay: (Album) -> Unit) {
+private fun AlbumGrid(albums: List<Album>, playingAlbum: Long?, onLong: (Album) -> Unit, onPlay: (Album) -> Unit) {
     val c = Mpx.colors
     LazyVerticalGrid(
         columns = GridCells.Fixed(if (Mpx.landscape) 4 else 2),
@@ -382,7 +393,7 @@ private fun AlbumGrid(albums: List<Album>, playingAlbum: Long?, onPlay: (Album) 
         items(albums, key = { it.id }) { a ->
             val playing = a.id == playingAlbum
             Column(
-                Modifier.frame(if (playing) c.accent else c.line).tap { onPlay(a) }.padding(6.dp),
+                Modifier.frame(if (playing) c.accent else c.line).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClick = { onLong(a) }).padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box {
@@ -396,13 +407,14 @@ private fun AlbumGrid(albums: List<Album>, playingAlbum: Long?, onPlay: (Album) 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ArtistList(artists: List<Artist>, onPlay: (Artist) -> Unit) {
+private fun ArtistList(artists: List<Artist>, onLong: (Artist) -> Unit, onPlay: (Artist) -> Unit) {
     val c = Mpx.colors
     LazyColumn(Modifier.fillMaxSize().frame()) {
         items(artists, key = { it.name }) { a ->
             Row(
-                Modifier.fillMaxWidth().height(52.dp).tap { onPlay(a) }.padding(horizontal = 10.dp),
+                Modifier.fillMaxWidth().height(52.dp).combinedClickable(role = Role.Button, onClick = { onPlay(a) }, onLongClick = { onLong(a) }).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {

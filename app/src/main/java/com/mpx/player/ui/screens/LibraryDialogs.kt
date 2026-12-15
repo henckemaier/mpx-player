@@ -51,6 +51,8 @@ import java.io.File
 
 sealed interface LibDialog {
     data class TrackMenu(val track: Track) : LibDialog
+    /** Toque longo em álbum/artista: TOCAR A SEGUIR / ADICIONAR A FILA com a lista de faixas inteira. */
+    data class TracksMenu(val title: String, val tracks: List<Track>) : LibDialog
     data class EditTrack(val track: Track) : LibDialog
     data object CreatePlaylist : LibDialog
     data class EditPlaylist(val id: String, val name: String, val photo: String?, val locked: Boolean) : LibDialog
@@ -66,8 +68,16 @@ fun LibraryDialogs(
 ) {
     when (val d = dialog) {
         null -> Unit
+        is LibDialog.TracksMenu -> TracksMenuDialog(
+            d.title, d.tracks.size,
+            onPlayNext = { vm.playNext(d.tracks); onDismiss() },
+            onAddToQueue = { vm.addToQueue(d.tracks); onDismiss() },
+            onDismiss = onDismiss,
+        )
         is LibDialog.TrackMenu -> TrackMenuDialog(
             d.track, playlists,
+            onPlayNext = { vm.playNext(listOf(d.track)); onDismiss() },
+            onAddToQueue = { vm.addToQueue(listOf(d.track)); onDismiss() },
             onAdd = { id -> vm.addToPlaylist(id, d.track.key); onDismiss() },
             onEdit = { onEditTrack(d.track) },
             onDelete = { vm.requestDeleteTrack(d.track); onDismiss() },
@@ -93,7 +103,7 @@ fun LibraryDialogs(
 }
 
 @Composable
-private fun RetroDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun RetroDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val c = Mpx.colors
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = true)) {
         Column(
@@ -107,6 +117,8 @@ private fun RetroDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) 
 private fun TrackMenuDialog(
     track: Track,
     playlists: List<PlaylistUi>,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
     onAdd: (String) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -119,25 +131,56 @@ private fun TrackMenuDialog(
         Txt("> " + track.title.uppercase(), size = 12.sp, maxLines = 2)
         DashedDivider()
         if (!showPlaylists) {
+            MenuItem("TOCAR A SEGUIR") { onPlayNext() }
+            MenuItem("ADICIONAR A FILA") { onAddToQueue() }
             MenuItem("ADICIONAR A PLAYLIST") { showPlaylists = true }
             MenuItem("EDITAR") { onEdit() }
             MenuItem(if (confirmDelete) "CONFIRMAR EXCLUSÃO?" else "EXCLUIR", danger = confirmDelete) {
                 if (confirmDelete) onDelete() else confirmDelete = true
             }
+            DashedDivider()
+            MenuItem("[ FECHAR ]", onClick = onDismiss)
         } else {
-            Txt("ESCOLHA A PLAYLIST:", size = 11.sp, color = c.dim)
-            Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                playlists.forEach { p ->
-                    MenuItem((if (p.locked) "♥ " else "") + p.name.uppercase() + "  (${p.count})") { onAdd(p.id) }
-                }
-            }
-            MenuItem("< VOLTAR") { showPlaylists = false }
+            PlaylistChoices(playlists, onAdd) { showPlaylists = false }
         }
     }
 }
 
+/** Lista de playlists para adicionar uma faixa (compartilhada entre o menu da LIB e o da QUEUE). */
 @Composable
-private fun MenuItem(label: String, danger: Boolean = false, onClick: () -> Unit) {
+internal fun PlaylistChoices(playlists: List<PlaylistUi>, onAdd: (String) -> Unit, onBack: () -> Unit) {
+    val c = Mpx.colors
+    Txt("ESCOLHA A PLAYLIST:", size = 11.sp, color = c.dim)
+    Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
+        playlists.forEach { p ->
+            MenuItem((if (p.locked) "♥ " else "") + p.name.uppercase() + "  (${p.count})") { onAdd(p.id) }
+        }
+    }
+    MenuItem("< VOLTAR", onClick = onBack)
+}
+
+/** Menu de álbum/artista inteiro (toque longo): só mexe na fila. */
+@Composable
+private fun TracksMenuDialog(
+    title: String,
+    count: Int,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    RetroDialog(onDismiss) {
+        Txt("> " + title.uppercase(), size = 12.sp, maxLines = 2)
+        Txt("%02d TRK".format(count), size = 11.sp, color = Mpx.colors.dim)
+        DashedDivider()
+        MenuItem("TOCAR A SEGUIR") { onPlayNext() }
+        MenuItem("ADICIONAR A FILA") { onAddToQueue() }
+        DashedDivider()
+        MenuItem("[ FECHAR ]", onClick = onDismiss)
+    }
+}
+
+@Composable
+internal fun MenuItem(label: String, danger: Boolean = false, onClick: () -> Unit) {
     val c = Mpx.colors
     Txt(
         "  $label",
