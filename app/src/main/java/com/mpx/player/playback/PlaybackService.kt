@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 
 class PlaybackService : MediaSessionService() {
@@ -41,6 +42,8 @@ class PlaybackService : MediaSessionService() {
 
     /** 1.8: modelo único de shuffle (a lista do player é a ordem real de reprodução). */
     private var engine: QueueEngine? = null
+    /** 1.8 M2 (A11): grava a fila; desligado enquanto restaura. */
+    private var saver: QueueSaver? = null
     private var consecutiveSkips = 0
     /** true enquanto aplica o modo salvo (essas mudanças não são "do usuário" nem são regravadas). */
     private var restoringModes = false
@@ -50,7 +53,8 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val settings = (application as MpxApp).container.settings
+        val container = (application as MpxApp).container
+        val settings = container.settings
         val sessionId = getSystemService(AudioManager::class.java).generateAudioSessionId()
 
         val player = ExoPlayer.Builder(this)
@@ -65,28 +69,36 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.audioSessionId = sessionId
-        engine = QueueEngine(player).also { it.attach() }
+        val eng = QueueEngine(player).also { it.attach() }
+        engine = eng
+        val sv = QueueSaver(player, scope, System::currentTimeMillis, { container.queueStore.save(it) })
+        sv.enabled = false
+        sv.attach()
+        saver = sv
 
         val fx = AudioEffects(sessionId)
         effects = fx
         scope.launch { settings.settings.map { it.eq }.distinctUntilChanged().collect { fx.apply(it) } }
         scope.launch { settings.settings.map { it.crossfade }.distinctUntilChanged().collect { crossfade = it } }
 
-        // A4: shuffle e repeat sobrevivem à troca de fila e ao fim do processo. O service só passa
-        // pelo onCreate com player novo, então aplicar o valor salvo aqui não sobrescreve sessão viva.
+        // A4 + A11: o service só passa pelo onCreate com player novo. Restaura a FILA salva (com
+        // shuffle/repeat/rótulo dela) se o player ainda está vazio; senão só os modos (DataStore).
         scope.launch {
             val saved = runCatching { settings.settings.first() }.getOrNull()
+            val restored = if (player.mediaItemCount == 0 && !userChangedModes) loadRestorable() else null
             // Guarda B1: só aplica se o usuário ainda não mexeu nos modos. NÃO exige fila vazia: se o
-            // 1o play() chegou antes da leitura, ainda queremos o shuffle salvo (decisão 1); ligar
-            // aqui já põe a faixa atual primeiro (onShuffleModeEnabledChanged).
-            if (saved != null && !userChangedModes) {
-                restoringModes = true
-                try {
+            // 1o play() chegou antes da leitura, ainda queremos o shuffle salvo (decisão 1).
+            restoringModes = true
+            try {
+                if (restored != null && player.mediaItemCount == 0 && !userChangedModes) {
+                    applyRestored(player, eng, restored)
+                } else if (saved != null && !userChangedModes) {
                     player.repeatMode = saved.repeatMode
                     player.shuffleModeEnabled = saved.shuffle
-                } finally {
-                    restoringModes = false
                 }
+            } finally {
+                restoringModes = false
+                sv.enabled = true
             }
         }
 
@@ -167,8 +179,53 @@ class PlaybackService : MediaSessionService() {
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(resolveLocalUris(mediaItems))
+
+                // A11: PLAY do Bluetooth/carro/card de mídia (ou RETOMAR ÚLTIMA FILA) com o player
+                // vazio retoma a última fila salva, sem tocar no estado dos modos de quem já mexeu.
+                override fun onPlaybackResumption(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+                    // S-M2-4: sem fila salva o future falha; o Media3 trata (ignora o PLAY) sem crash.
+                    val r = loadRestorable() ?: throw UnsupportedOperationException("sem fila salva")
+                    restoringModes = true
+                    try {
+                        player.repeatMode = r.repeat
+                        eng.setShuffleQuietly(r.shuffle)
+                        player.playlistMetadata = labelMetadata(r.label)
+                        saver?.keepMissingFrom(r)
+                    } finally {
+                        restoringModes = false
+                    }
+                    MediaSession.MediaItemsWithStartPosition(r.items, r.index, r.positionMs)
+                }
             })
             .build()
+    }
+
+    /** Fila salva pronta p/ o player (ids que sumiram do MediaStore descartados), ou null. */
+    private suspend fun loadRestorable(): RestoredQueue? {
+        val container = (application as MpxApp).container
+        val saved = container.queueStore.load() ?: return null
+        val tracks = container.mediaLookup.tracksFor(saved.items.map { it.id }.toSet())
+        return restoreQueue(saved, tracks)
+    }
+
+    /** Põe a fila restaurada no player SEM tocar e sem reordenar (já vem na ordem real). */
+    private fun applyRestored(player: ExoPlayer, eng: QueueEngine, r: RestoredQueue) {
+        player.repeatMode = r.repeat
+        eng.setShuffleQuietly(r.shuffle)
+        player.playlistMetadata = labelMetadata(r.label)
+        player.setMediaItems(r.items, r.index, r.positionMs)
+        saver?.keepMissingFrom(r)
+    }
+
+    /** Última foto da fila antes de o service/processo sair (I/O fora do scope que vai ser cancelado). */
+    private fun persistNow() {
+        // S-M2-5: mesmo caminho do QueueSaver (keepMissing), não a foto crua do player.
+        val snap = saver?.finalSnapshot() ?: return
+        val store = (application as MpxApp).container.queueStore
+        PERSIST_SCOPE.launch { store.save(snap) }
     }
 
     /** N3: contador de pulos seguidos, exposto nos extras da sessão. */
@@ -205,11 +262,15 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        persistNow()
         val player = session?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        persistNow()
+        saver?.detach()
+        saver = null
         scope.cancel()
         engine?.detach()
         engine = null
@@ -224,6 +285,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private companion object {
+        /** Gravação final da fila: sobrevive ao cancelamento do scope do service. */
+        val PERSIST_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val FADE_OUT_MS = 4_000L
         const val FADE_IN_MS = 1_500L
     }

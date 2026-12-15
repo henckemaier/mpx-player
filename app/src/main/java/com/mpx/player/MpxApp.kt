@@ -8,9 +8,11 @@ import com.mpx.player.data.CrashLog
 import com.mpx.player.data.Downloader
 import com.mpx.player.data.LibraryRepository
 import com.mpx.player.data.LyricsRepository
+import com.mpx.player.data.MediaStoreLookup
 import com.mpx.player.data.OverrideRepository
 import com.mpx.player.data.PlaylistImporter
 import com.mpx.player.data.PlaylistRepository
+import com.mpx.player.data.QueueStore
 import com.mpx.player.data.SettingsRepository
 import com.mpx.player.data.UpdateRepository
 import com.mpx.player.playback.PlayerController
@@ -30,6 +32,9 @@ class AppContainer(val context: Context, val crashLog: CrashLog) {
     val playlists = PlaylistRepository(context)
     val covers = CoverArtLoader(context)
     val player = PlayerController(context, crashLog)
+    /** 1.8 M2 (A11): fila salva entre sessões (fora do backup). */
+    val queueStore = QueueStore(File(context.filesDir, "queue_state.json")) { e -> crashLog.record("QUEUE", e) }
+    val mediaLookup = MediaStoreLookup(context)
     val downloader = Downloader(context, library, lyrics, settings, crashLog)
     val updater = UpdateRepository(context)
 }
