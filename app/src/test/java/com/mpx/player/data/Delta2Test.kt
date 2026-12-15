@@ -2,80 +2,16 @@ package com.mpx.player.data
 
 import com.mpx.player.playback.MAX_CONSECUTIVE_SKIPS
 import com.mpx.player.playback.nextSkipAllowed
-import com.mpx.player.playback.lapOrder
-import com.mpx.player.playback.shuffledWithFirst
 import androidx.media3.common.PlaybackException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.text.Normalizer
-import kotlin.random.Random
 
 /** Delta 8283789..f5dfa03: M1 (afterScan), B2 (contador espelho), B3 (param last), B7b (NFC). JVM puro. */
 class Delta2Test {
 
-    // ------------------------------------------------------------ B3 shuffledWithFirst(last)
-    @Test fun `B3 n 1 e n 2 com last`() {
-        assertEquals(listOf(0), shuffledWithFirst(1, 0, Random(1), last = 0).toList())
-        assertEquals(listOf(0), shuffledWithFirst(1, 0, Random(1), last = 5).toList())
-        assertEquals(listOf(1, 0), shuffledWithFirst(2, first = 1, random = Random(1), last = 0).toList())   // so ha uma opcao
-        assertEquals(listOf(0, 1), shuffledWithFirst(2, first = 0, random = Random(1), last = 0).toList())   // last==first: ignora
-    }
-
-    @Test fun `B3 last negativo, enorme ou igual ao first nunca quebra a permutacao`() {
-        for (n in listOf(1, 2, 3, 10, 700)) for (last in listOf(-1, -99, 0, n - 1, n, Int.MAX_VALUE, Int.MIN_VALUE)) for (first in listOf(0, n / 2, n - 1)) {
-            val o = shuffledWithFirst(n, first, Random(n * 31 + last), last)
-            assertEquals((0 until n).toList(), o.sorted())
-            assertEquals(first.coerceIn(0, n - 1), o[0])
-        }
-    }
-
-    @Test fun `B3 com last valido ele fica por ultimo (n 3, 10 e 700)`() {
-        for (n in listOf(3, 10, 700)) repeat(30) { s ->
-            val o = shuffledWithFirst(n, first = 0, random = Random(s), last = n - 1)
-            assertEquals(n - 1, o.last())
-        }
-    }
-
-    @Test fun `B3 o resto (sem first e last) continua sem vies (chi2)`() {
-        val rnd = Random(20261207)  // semente fixa: chi2 nao flaky no CI
-        val trials = 60_000; val counts = HashMap<List<Int>, Int>()
-        repeat(trials) { counts.merge(shuffledWithFirst(5, 0, rnd, last = 4).toList(), 1, Int::plus) }
-        assertEquals(6, counts.size)                       // 3! ordens do meio
-        val e = trials / 6.0
-        val chi = counts.values.sumOf { (it - e) * (it - e) / e }
-        assertTrue("chi2(5 gl)=$chi (critico 0,001=20,5)", chi < 20.5)
-    }
-
-    /** Voltas do REPEAT ALL como o PlaybackService (N1): ao ENTRAR na ultima, nova ordem com ela primeiro. */
-    private fun laps(n: Int, count: Int, seed: Int): List<List<Int>> {
-        val rnd = Random(seed)
-        var order = shuffledWithFirst(n, 0, rnd).toList()
-        val out = mutableListOf(order)
-        repeat(count) {
-            val pivot = order.last(); val before = if (n >= 2) order[n - 2] else -1
-            order = lapOrder(n, pivot, before, rnd).toList()
-            out += order
-        }
-        return out
-    }
-
-    @Test fun `N1 primeira e ultima VARIAM entre voltas (substitui a caracterizacao antiga de B3)`() {
-        val l = laps(10, 40, 1)
-        assertTrue(l.drop(1).map { it.first() }.toSet().size > 5)
-        assertTrue(l.drop(1).map { it.last() }.toSet().size > 5)
-    }
-
-    @Test fun `N1 com 3 faixas a ordem agora muda entre voltas`() {
-        assertTrue(laps(3, 200, 3).drop(1).toSet().size > 2)   // com a atual sempre primeira, as 6 ordens sao alcancaveis
-    }
-
-    @Test fun `N1 com 4 faixas a ordem varia (mais de 2 ordens)`() {
-        assertTrue(laps(4, 100, 5).drop(1).toSet().size > 2)
-    }
-
-    // ------------------------------------------------------------ M1 afterScan
     @Test fun `M1 falha mantem a MESMA lista anterior (identidade) e scanned true`() {
         val prev = listOf<com.mpx.player.model.Track>()
         val out = afterScan(prev, Result.failure(RuntimeException("x")))

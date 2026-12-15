@@ -3,18 +3,19 @@ package com.mpx.player.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Bundle
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.ShuffleOrder
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.mpx.player.MainActivity
@@ -28,8 +29,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
-import kotlin.random.Random
 
 class PlaybackService : MediaSessionService() {
 
@@ -39,10 +40,10 @@ class PlaybackService : MediaSessionService() {
     private var crossfade = false
     private var fadeInUntil = 0L
 
-    /** setMediaItems chegou: no próximo PLAYLIST_CHANGED a ordem embaralhada começa pela escolhida. */
-    private var reshuffleOnNewPlaylist = false
-    /** Índice antes da última transição (p/ detectar a volta do REPEAT ALL com shuffle). */
-    private var lastIndex = -1
+    /** 1.8: modelo único de shuffle (a lista do player é a ordem real de reprodução). */
+    private var engine: QueueEngine? = null
+    /** 1.8 M2 (A11): grava a fila; desligado enquanto restaura. */
+    private var saver: QueueSaver? = null
     private var consecutiveSkips = 0
     /** true enquanto aplica o modo salvo (essas mudanças não são "do usuário" nem são regravadas). */
     private var restoringModes = false
@@ -52,7 +53,8 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val settings = (application as MpxApp).container.settings
+        val container = (application as MpxApp).container
+        val settings = container.settings
         val sessionId = getSystemService(AudioManager::class.java).generateAudioSessionId()
 
         val player = ExoPlayer.Builder(this)
@@ -67,72 +69,54 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
         player.audioSessionId = sessionId
+        val eng = QueueEngine(player).also { it.attach() }
+        engine = eng
+        val sv = QueueSaver(player, scope, System::currentTimeMillis, { container.queueStore.save(it) })
+        sv.enabled = false
+        sv.attach()
+        saver = sv
 
         val fx = AudioEffects(sessionId)
         effects = fx
         scope.launch { settings.settings.map { it.eq }.distinctUntilChanged().collect { fx.apply(it) } }
         scope.launch { settings.settings.map { it.crossfade }.distinctUntilChanged().collect { crossfade = it } }
 
-        // A4: shuffle e repeat sobrevivem à troca de fila e ao fim do processo. O service só passa
-        // pelo onCreate com player novo, então aplicar o valor salvo aqui não sobrescreve sessão viva.
+        // A4 + A11: o service só passa pelo onCreate com player novo. Restaura a FILA salva (com
+        // shuffle/repeat/rótulo dela) se o player ainda está vazio; senão só os modos (DataStore).
         scope.launch {
             val saved = runCatching { settings.settings.first() }.getOrNull()
+            val restored = if (player.mediaItemCount == 0 && !userChangedModes) loadRestorable() else null
             // Guarda B1: só aplica se o usuário ainda não mexeu nos modos. NÃO exige fila vazia: se o
-            // 1o play() chegou antes da leitura, ainda queremos o shuffle salvo (decisão 1); ligar
-            // aqui já põe a faixa atual primeiro (onShuffleModeEnabledChanged).
-            if (saved != null && !userChangedModes) {
-                restoringModes = true
-                try {
+            // 1o play() chegou antes da leitura, ainda queremos o shuffle salvo (decisão 1).
+            restoringModes = true
+            try {
+                if (restored != null && player.mediaItemCount == 0 && !userChangedModes) {
+                    applyRestored(player, eng, restored)
+                } else if (saved != null && !userChangedModes) {
                     player.repeatMode = saved.repeatMode
                     player.shuffleModeEnabled = saved.shuffle
-                } finally {
-                    restoringModes = false
                 }
+            } finally {
+                restoringModes = false
+                sv.enabled = true
             }
         }
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                // REPEAT conta como AUTO p/ o fade-in: antes caía no else e o volume saltava p/ 1 (A10).
-                val auto = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-                if (crossfade && auto) {
-                    fadeInUntil = System.currentTimeMillis() + FADE_IN_MS
+                // A10/S1: fade-in só em transição automática COM fade-out antes (não no REPEAT ONE).
+                if (shouldFadeIn(crossfade, reason, player.repeatMode)) {
+                    // S1: relógio monotônico; com o de parede, um ajuste de hora p/ trás deixava o
+                    // volume perto de 0 por minutos (parecia que tinha parado).
+                    fadeInUntil = SystemClock.elapsedRealtime() + FADE_IN_MS
                 } else {
                     fadeInUntil = 0L
                     player.volume = 1f
                 }
-                val prev = lastIndex
-                lastIndex = player.currentMediaItemIndex
-                // A6/N1: com shuffle + REPEAT ALL, ao ENTRAR na última da ordem sorteamos a próxima volta
-                // com ela primeiro. Assim a 1ª e a última mudam a cada volta (antes ficavam fixas) e
-                // cada faixa continua tocando uma vez por volta.
-                if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED &&
-                    player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL
-                ) {
-                    val tl = player.currentTimeline
-                    val n = player.mediaItemCount
-                    if (!tl.isEmpty && isEnteringLastOfOrder(n, lastIndex, tl.getLastWindowIndex(true))) {
-                        val order = lapOrder(n, lastIndex, prev, Random.Default)
-                        if (order.size == player.mediaItemCount) {
-                            player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, Random.nextLong()))
-                        }
-                    }
-                }
-            }
-
-            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || !reshuffleOnNewPlaylist) return
-                reshuffleOnNewPlaylist = false
-                lastIndex = player.currentMediaItemIndex
-                // Fila nova com shuffle já ligado (decisão 1): a escolhida toca primeiro e TODAS as
-                // outras vêm depois, inclusive com repeat OFF (sem isso caía no A5).
-                if (player.shuffleModeEnabled) reshuffleCurrentFirst(player)
             }
 
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                // Ligar o shuffle (app, notificação ou Bluetooth): ordem NOVA a partir da atual (A5/A6).
-                if (shuffleModeEnabled) reshuffleCurrentFirst(player)
+                // A reordenação física (ligar/desligar) é do QueueEngine; aqui só persiste o modo.
                 if (!restoringModes) {
                     userChangedModes = true
                     scope.launch { runCatching { settings.setShuffle(shuffleModeEnabled) } }
@@ -149,7 +133,12 @@ class PlaybackService : MediaSessionService() {
             // A2: faixa apagada/ilegível não trava mais a fila; pula até MAX_CONSECUTIVE_SKIPS seguidas.
             override fun onPlayerError(error: PlaybackException) {
                 if (!nextSkipAllowed(consecutiveSkips, error.errorCode, player.hasNextMediaItem())) return
-                consecutiveSkips++
+                setSkips(consecutiveSkips + 1)
+                // N3: o aviso "PULANDO FAIXA" sai daqui (fonte única), não de um contador espelho.
+                session?.broadcastCustomCommand(
+                    SessionCommand(CMD_SKIPPED, Bundle.EMPTY),
+                    Bundle().apply { putString(SKIP_MSG, playbackErrorMessage(error.errorCode)) },
+                )
                 // Fora do callback do erro (o player acabou de ir p/ IDLE); mesma thread (Main).
                 scope.launch(Dispatchers.Main) {
                     if (!player.hasNextMediaItem()) return@launch
@@ -160,7 +149,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) consecutiveSkips = 0
+                if (isPlaying && consecutiveSkips != 0) setSkips(0)
             }
         })
         scope.launch { fadeLoop(player) }
@@ -180,7 +169,7 @@ class PlaybackService : MediaSessionService() {
                     startIndex: Int,
                     startPositionMs: Long,
                 ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-                    reshuffleOnNewPlaylist = true
+                    engine?.newPlaylistPending = true
                     return super.onSetMediaItems(mediaSession, controller, mediaItems, startIndex, startPositionMs)
                 }
 
@@ -189,26 +178,60 @@ class PlaybackService : MediaSessionService() {
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                     mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.map { item ->
-                        item.requestMetadata.mediaUri?.let { item.buildUpon().setUri(it).build() } ?: item
-                    }.toMutableList(),
-                )
+                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(resolveLocalUris(mediaItems))
+
+                // A11: PLAY do Bluetooth/carro/card de mídia (ou RETOMAR ÚLTIMA FILA) com o player
+                // vazio retoma a última fila salva, sem tocar no estado dos modos de quem já mexeu.
+                override fun onPlaybackResumption(
+                    mediaSession: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
+                    // S-M2-4: sem fila salva o future falha; o Media3 trata (ignora o PLAY) sem crash.
+                    val r = loadRestorable() ?: throw UnsupportedOperationException("sem fila salva")
+                    restoringModes = true
+                    try {
+                        player.repeatMode = r.repeat
+                        eng.setShuffleQuietly(r.shuffle)
+                        player.playlistMetadata = labelMetadata(r.label)
+                        saver?.keepMissingFrom(r)
+                    } finally {
+                        restoringModes = false
+                    }
+                    MediaSession.MediaItemsWithStartPosition(r.items, r.index, r.positionMs)
+                }
             })
             .build()
     }
 
-    /**
-     * Ordem embaralhada nova com a faixa atual primeiro. Roda na thread do player (callbacks do
-     * listener e o scope são Main = looper do ExoPlayer). Fila vazia ou de 1 item: nada a fazer.
-     */
-    @OptIn(UnstableApi::class)
-    private fun reshuffleCurrentFirst(player: ExoPlayer, last: Int = -1) {
-        val n = player.mediaItemCount
-        if (n < 2) return
-        val order = shuffledWithFirst(n, player.currentMediaItemIndex, Random.Default, last)
-        if (order.size != player.mediaItemCount) return
-        player.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order, Random.nextLong()))
+    /** Fila salva pronta p/ o player (ids que sumiram do MediaStore descartados), ou null. */
+    private suspend fun loadRestorable(): RestoredQueue? {
+        val container = (application as MpxApp).container
+        val saved = container.queueStore.load() ?: return null
+        val tracks = container.mediaLookup.tracksFor(saved.items.map { it.id }.toSet())
+        return restoreQueue(saved, tracks)
+    }
+
+    /** Põe a fila restaurada no player SEM tocar e sem reordenar (já vem na ordem real). */
+    private fun applyRestored(player: ExoPlayer, eng: QueueEngine, r: RestoredQueue) {
+        player.repeatMode = r.repeat
+        eng.setShuffleQuietly(r.shuffle)
+        player.playlistMetadata = labelMetadata(r.label)
+        player.setMediaItems(r.items, r.index, r.positionMs)
+        saver?.keepMissingFrom(r)
+    }
+
+    /** Última foto da fila antes de o service/processo sair (I/O fora do scope que vai ser cancelado). */
+    private fun persistNow() {
+        // S-M2-5: mesmo caminho do QueueSaver (keepMissing), não a foto crua do player.
+        val snap = saver?.finalSnapshot() ?: return
+        val store = (application as MpxApp).container.queueStore
+        PERSIST_SCOPE.launch { store.save(snap) }
+    }
+
+    /** N3: contador de pulos seguidos, exposto nos extras da sessão. */
+    private fun setSkips(n: Int) {
+        consecutiveSkips = n
+        session?.setSessionExtras(Bundle().apply { putInt(EXTRA_SKIPS, n) })
     }
 
     /** Crossfade simplificado: fade-out nos últimos 4 s e fade-in no início da próxima faixa. */
@@ -223,7 +246,7 @@ class PlaybackService : MediaSessionService() {
             }
             if (!player.isPlaying) continue
             val target = crossfadeTarget(
-                nowMs = System.currentTimeMillis(),
+                nowMs = SystemClock.elapsedRealtime(),
                 fadeInUntilMs = fadeInUntil,
                 fadeInMs = FADE_IN_MS,
                 durationMs = player.duration,
@@ -239,12 +262,18 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        persistNow()
         val player = session?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
+        persistNow()
+        saver?.detach()
+        saver = null
         scope.cancel()
+        engine?.detach()
+        engine = null
         session?.run {
             player.release()
             release()
@@ -256,6 +285,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     private companion object {
+        /** Gravação final da fila: sobrevive ao cancelamento do scope do service. */
+        val PERSIST_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         const val FADE_OUT_MS = 4_000L
         const val FADE_IN_MS = 1_500L
     }

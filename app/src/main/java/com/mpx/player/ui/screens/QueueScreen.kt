@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mpx.player.playback.RepeatMode
 import com.mpx.player.ui.PlayerUi
 import com.mpx.player.ui.components.Cover
 import com.mpx.player.ui.components.DashedDivider
@@ -45,6 +46,8 @@ data class QueueActions(
     val clear: () -> Unit,
     val play: () -> Unit,
     val openLibrary: () -> Unit,
+    /** A11 (proto 5): retoma a última fila salva. */
+    val resume: () -> Unit = {},
 )
 
 @Composable
@@ -54,7 +57,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions) {
         if (ui.index > 2) listState.animateScrollToItem(ui.index - 2)
     }
     if (ui.queue.isEmpty()) {
-        QueueEmpty(actions.openLibrary)
+        QueueEmpty(actions.openLibrary, actions.resume)
         return
     }
     if (Mpx.landscape) {
@@ -66,7 +69,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions) {
                 QueueButtons(ui, actions)
             }
             Column(Modifier.weight(0.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                InvertedBar("> DIR /QUEUE", "${ui.queue.size} FILES", glow = false)
+                InvertedBar("> DIR /QUEUE", "${ui.cycleSize} FILES", glow = false)
                 QueueColumnHeaders()
                 QueueList(Modifier.weight(1f), ui, listState, actions)
             }
@@ -74,7 +77,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions) {
     } else {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             QueueHeaderCompact(ui)
-            InvertedBar("> DIR /QUEUE", "${ui.queue.size} FILES", glow = false)
+            InvertedBar("> DIR /QUEUE", "${ui.cycleSize} FILES", glow = false)
             QueueColumnHeaders()
             QueueList(Modifier.weight(1f), ui, listState, actions)
             QueueTotals(ui)
@@ -94,7 +97,7 @@ private fun QueueHeader(ui: PlayerUi) {
             Column {
                 Txt(t?.artist?.uppercase() ?: "---", size = 11.sp, color = c.dim, lineHeight = 16.sp)
                 Txt(
-                    "${ui.queue.size} TRK · ${formatTime(ui.totalMs)} · ${t?.format ?: "---"}",
+                    "${ui.cycleSize} TRK · ${formatTime(ui.totalMs)} · ${t?.format ?: "---"}",
                     size = 11.sp, color = c.dim, lineHeight = 16.sp,
                 )
             }
@@ -109,14 +112,14 @@ private fun QueueHeaderCompact(ui: PlayerUi) {
     val c = Mpx.colors
     Column(Modifier.fillMaxWidth().frame().padding(horizontal = 10.dp, vertical = 8.dp)) {
         Txt("AGORA: ${ui.current?.title?.uppercase() ?: "---"}", size = 12.sp, lineHeight = 17.sp)
-        Txt("FILA: ${ui.queue.size} FAIXAS · ${formatTime(ui.totalMs)}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
+        Txt("FILA: ${ui.cycleSize} FAIXAS · ${formatTime(ui.totalMs)}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
         Txt("ORIGEM: ${ui.sourceLabel.ifEmpty { "/queue.m3u" }}", size = 11.sp, color = c.dim, lineHeight = 17.sp)
     }
 }
 
 /** Fila vazia: aponta o caminho para a biblioteca em vez de um beco sem saída. */
 @Composable
-private fun QueueEmpty(onOpenLibrary: () -> Unit) {
+private fun QueueEmpty(onOpenLibrary: () -> Unit, onResume: () -> Unit) {
     val c = Mpx.colors
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         InvertedBar("> DIR /QUEUE", "0 FILES", glow = false)
@@ -124,6 +127,7 @@ private fun QueueEmpty(onOpenLibrary: () -> Unit) {
             Txt("> FILA VAZIA.", size = 13.sp, lineHeight = 19.sp)
             Txt("ESCOLHA ÁLBUM, ARTISTA OU FAIXA EM LIB.", size = 11.sp, color = c.dim, maxLines = 2, lineHeight = 17.sp)
             TextButton("[ > IR PARA BIBLIOTECA ]", Modifier.fillMaxWidth().height(48.dp), onClick = onOpenLibrary)
+            TextButton("[ > RETOMAR ÚLTIMA FILA ]", Modifier.fillMaxWidth().height(48.dp), onClick = onResume)
         }
     }
 }
@@ -145,7 +149,8 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
         itemsIndexed(ui.queue, key = { i, entry -> "$i:${entry.id}" }) { i, entry ->
             val tr = entry.track
             val cur = i == ui.index
-            val isNext = !ui.shuffle && i == ui.nextIndex && i != ui.index
+            // 1.8: a lista é a ordem real, então a marca vale com shuffle; no REPEAT ONE não há "próxima" (L1).
+            val isNext = ui.repeat != RepeatMode.ONE && i == ui.nextIndex && i != ui.index
             val fg = when {
                 cur -> c.onAccent
                 i < ui.index -> c.dim
@@ -174,7 +179,11 @@ private fun QueueList(modifier: Modifier, ui: PlayerUi, listState: LazyListState
                 Txt(if (tr == null) "--:--" else formatTime(tr.durationMs), Modifier.width(52.dp), size = 12.sp, color = fg, align = TextAlign.End)
             }
             DashedDivider()
-            if (cur && !ui.shuffle && i < ui.queue.lastIndex) {
+            // S-M1-3: a volta seguinte (REPEAT ALL + shuffle) já sorteada aparece separada.
+            if (i == ui.cycleSize - 1 && ui.cycleSize < ui.queue.size) {
+                Txt("── PRÓXIMA VOLTA ──", Modifier.fillMaxWidth().padding(vertical = 4.dp), size = 10.sp, color = c.dim, align = TextAlign.Center)
+            }
+            if (cur && i < ui.cycleSize - 1) {
                 Txt("── A SEGUIR ──", Modifier.fillMaxWidth().padding(vertical = 4.dp), size = 10.sp, color = c.dim, align = TextAlign.Center)
             }
         }
@@ -202,7 +211,8 @@ private fun QueueButtons(ui: PlayerUi, actions: QueueActions) {
     }
     Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         val m = Modifier.weight(1f).fillMaxHeight()
-        TextButton("SHUFFLE", m, onClick = actions.shuffle)
+        // A7: um shuffle só (o do player). Aqui só REEMBARALHAR, e só com ele ligado.
+        if (ui.shuffle) TextButton("REEMBARALHAR", m, onClick = actions.shuffle)
         TextButton(if (confirming) "CONFIRMAR?" else "CLEAR", m, filled = confirming) {
             if (confirming) {
                 confirming = false

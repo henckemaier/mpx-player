@@ -167,7 +167,9 @@ private fun MutableList<String>.addLog(line: String) {
 
 /** Texto da linha "▸ PRÓXIMA: ..." sob o título; null = não mostrar (fila vazia). */
 internal fun nextLineText(ui: PlayerUi): String? = nextLineText(
-    queueSize = ui.queue.size, shuffle = ui.shuffle, repeat = ui.repeat, nextIndex = ui.nextIndex,
+    queueSize = ui.queue.size, shuffle = ui.shuffle, repeat = ui.repeat,
+    // S-M1-3: próxima na volta anexada = 2ª da volta nova (a 1ª é a que está tocando agora).
+    nextIndex = if (ui.nextIndex >= ui.cycleSize) ui.nextIndex - ui.cycleSize + 1 else ui.nextIndex,
     next = ui.queue.getOrNull(ui.nextIndex)?.track?.let { it.title to it.artist },
 )
 
@@ -181,7 +183,6 @@ internal fun nextLineText(
 ): String? {
     if (queueSize <= 0) return null
     val head = "▸ PRÓXIMA: "
-    if (shuffle) return head + "(ALEATÓRIA)"
     if (repeat == RepeatMode.ONE) return head + "REPETE ESTA FAIXA"
     if (nextIndex !in 0 until queueSize) return head + "— FIM DA FILA"
     val nn = "%02d".format(nextIndex + 1)
@@ -190,7 +191,7 @@ internal fun nextLineText(
 }
 
 private fun trkLabel(ui: PlayerUi) =
-    if (ui.queue.isEmpty()) "TRK --/--" else "TRK %02d/%02d".format(ui.index + 1, ui.queue.size)
+    if (ui.queue.isEmpty()) "TRK --/--" else "TRK %02d/%02d".format(ui.index + 1, ui.cycleSize)
 
 @Composable
 private fun NpCoverMeta(ui: PlayerUi, tech: TechInfo) {
