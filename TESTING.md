@@ -40,3 +40,7 @@ Em CI sem cache persistente o download se repete a cada job.
 - Antes (267 testes JVM): 11,0 s (fria) e 7,1 s (quente)
 - Depois (+9 testes Robolectric, total 276): 8,5 s, 8,3 s, 8,5 s (3 execuções quentes)
 - Cada classe Robolectric custa ~2,5–3,5 s (a primeira de cada JVM paga a inicialização do sandbox).
+- 1.8 marco 1 (278 testes, 7 classes Robolectric com ExoPlayer/MediaSession reais): a tarefa
+  `testDebugUnitTest` leva ~22–24 s (medição do Sonar); de ponta a ponta com o Gradle,
+  `cleanTestDebugUnitTest testDebugUnitTest` levou 55 s nesta máquina (14/12/2026). Os testes que
+  tocam faixas falsas (FakeClock) dominam o tempo: prefira poucas voltas/faixas por teste.

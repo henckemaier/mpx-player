@@ -73,4 +73,15 @@ class QueueOrderTest {
         assertEquals(4.0, ordAtEnd(ords), 0.0)
         assertEquals(0.0, ordAtEnd(emptyList()), 0.0)
     }
+
+    @Test fun `sorteio sem vies - as 24 ordens das 4 proximas sao uniformes (qui-quadrado, semente fixa)`() {
+        val rnd = Random(20261214)
+        val trials = 24_000
+        val counts = HashMap<List<Int>, Int>()
+        repeat(trials) { counts.merge(upcomingShuffled(6, 1, rnd).drop(2), 1, Int::plus) }
+        assertEquals(24, counts.size)
+        val exp = trials / 24.0
+        val chi2 = counts.values.sumOf { (it - exp) * (it - exp) / exp }
+        assertTrue("chi2=$chi2", chi2 < 49.7) // gl=23, p=0.001
+    }
 }

@@ -121,6 +121,15 @@ fun appendedLapStart(laps: List<Int>, current: Int): Int {
 }
 
 /**
+ * S-M1-3: fim (exclusivo) do ciclo que a UI conta: a volta anexada do REPEAT ALL com shuffle (cópias
+ * da próxima volta) fica de fora de TRK, FILES, TOTAL e RESTANTE.
+ */
+fun cycleEndOf(laps: List<Int>, current: Int): Int {
+    val start = appendedLapStart(laps, current)
+    return if (start >= 0) start else laps.size
+}
+
+/**
  * Chave da entrada inserida por TOCAR A SEGUIR: logo depois da atual na ordem original (entre a
  * chave da atual e a próxima chave maior). Fila sem atual: 0.
  */

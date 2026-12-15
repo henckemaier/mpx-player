@@ -42,6 +42,8 @@ data class PlayerState(
     val index: Int = -1,
     /** Próximo índice segundo o player (shuffle/repeat ALL inclusos); -1 = fim da fila. */
     val nextIndex: Int = -1,
+    /** S-M1-3: fim (exclusivo) do ciclo atual em [queue]; depois dele, a próxima volta anexada. -1 = fila toda. */
+    val cycleEnd: Int = -1,
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -156,6 +158,7 @@ class PlayerController(
                 queue = ids,
                 index = if (ids.isEmpty()) -1 else c.currentMediaItemIndex,
                 nextIndex = if (ids.isEmpty()) -1 else c.nextMediaItemIndex,
+                cycleEnd = if (ids.isEmpty()) -1 else cycleEndOf(List(c.mediaItemCount) { i -> c.getMediaItemAt(i).lap() }, c.currentMediaItemIndex),
                 isPlaying = c.isPlaying,
                 error = if (c.isPlaying) reducePlayerError(it.error, PlayerErrorEvent.STARTED_PLAYING) else it.error,
                 positionMs = c.currentPosition.coerceAtLeast(0),
