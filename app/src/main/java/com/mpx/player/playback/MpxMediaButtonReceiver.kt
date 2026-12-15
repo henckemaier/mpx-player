@@ -10,7 +10,6 @@ import androidx.core.app.NotificationCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaButtonReceiver
 import com.mpx.player.MpxApp
-import com.mpx.player.R
 import java.io.File
 
 /**
@@ -57,24 +56,36 @@ fun hasResumableQueueFile(f: File): Boolean = runCatching {
  * Camada B: o serviço foi iniciado com startForegroundService() mas não há o que tocar. Cumpre o
  * contrato (startForeground com notificação mínima, tipo mediaPlayback) e para em seguida. Sem
  * POST_NOTIFICATIONS a notificação só não aparece; o startForeground continua válido. Nunca lança.
+ * Devolve true se o startForeground foi chamado sem exceção.
  */
-fun Service.foregroundThenStop(channelId: String = FALLBACK_CHANNEL, notificationId: Int = FALLBACK_NOTIFICATION_ID) {
-    runCatching {
-        val nm = getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(channelId) == null) {
-            nm.createNotificationChannel(NotificationChannel(channelId, "MPX · PLAYER", NotificationManager.IMPORTANCE_LOW))
-        }
-        val n: Notification = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("MPX")
-            .setContentText("NENHUMA FILA PARA RETOMAR")
-            .setSilent(true)
-            .build()
-        startForeground(notificationId, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-    }
+fun Service.foregroundThenStop(channelId: String = FALLBACK_CHANNEL, notificationId: Int = FALLBACK_NOTIFICATION_ID): Boolean {
+    val started = runCatching {
+        startForeground(notificationId, fallbackNotification(channelId), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+    }.isSuccess
     runCatching { stopForeground(Service.STOP_FOREGROUND_REMOVE) }
     runCatching { stopSelf() }
+    return started
 }
+
+/**
+ * Notificação mínima da camada B. Small icon = o MESMO monocromático da notificação de reprodução
+ * (o DefaultMediaNotificationProvider do Media3 usa media3_notification_small_icon), não o
+ * foreground colorido do launcher.
+ */
+fun Service.fallbackNotification(channelId: String = FALLBACK_CHANNEL): Notification {
+    val nm = getSystemService(NotificationManager::class.java)
+    if (nm.getNotificationChannel(channelId) == null) {
+        nm.createNotificationChannel(NotificationChannel(channelId, "MPX · PLAYER", NotificationManager.IMPORTANCE_LOW))
+    }
+    return NotificationCompat.Builder(this, channelId)
+        .setSmallIcon(FALLBACK_SMALL_ICON)
+        .setContentTitle("MPX")
+        .setContentText("NENHUMA FILA PARA RETOMAR")
+        .setSilent(true)
+        .build()
+}
+
+val FALLBACK_SMALL_ICON: Int = androidx.media3.session.R.drawable.media3_notification_small_icon
 
 const val FALLBACK_CHANNEL = "mpx_player_fallback"
 const val FALLBACK_NOTIFICATION_ID = 4108

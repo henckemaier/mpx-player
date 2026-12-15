@@ -13,6 +13,7 @@ import com.mpx.player.data.DataStoreSingletonRule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -73,7 +74,12 @@ class PlayResumeEmptyQueueTest {
     @Test fun `foregroundThenStop - startForeground com notificacao e encerra`() {
         val controller = Robolectric.buildService(DummyService::class.java)
         val service = controller.create().get()
-        service.foregroundThenStop()
+        // Notificação válida: small icon monocromático (o mesmo da reprodução), canal existente.
+        val n = service.fallbackNotification()
+        assertNotNull("smallIcon", n.smallIcon)
+        assertEquals("smallIcon = o da notificação de reprodução", FALLBACK_SMALL_ICON, n.smallIcon.resId)
+        assertEquals(FALLBACK_CHANNEL, n.channelId)
+        assertTrue("startForeground chamado sem exceção", service.foregroundThenStop())
         val shadow = shadowOf(service)
         // O Robolectric limpa lastForegroundNotification no stopForeground(REMOVE); o id e o tipo ficam.
         assertEquals("startForeground chamado", FALLBACK_NOTIFICATION_ID, shadow.lastForegroundNotificationId)
