@@ -268,12 +268,13 @@ fun SettingsScreen(ui: SettingsUi, vm: SettingsViewModel, onReboot: () -> Unit) 
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row {
                     Txt("LOG ERROS", Modifier.width(96.dp), size = 11.sp, color = c.dim)
-                    Txt(if (crash.count == 0) "VAZIO" else "${crash.count} REGISTRO(S)", Modifier.weight(1f), size = 11.sp)
+                    Txt(crash.summary, Modifier.weight(1f), size = 11.sp)
                 }
                 crash.last?.let { Txt("> $it", size = 10.sp, color = c.dim, maxLines = 3) }
                 Txt("SALVO SÓ NESTE APARELHO · NADA É ENVIADO", size = 10.sp, color = c.dim, maxLines = 2)
             }
-            if (crash.count > 0) {
+            // Notas de diagnóstico sem falha também precisam ser exportáveis: botões com QUALQUER conteúdo.
+            if (crash.hasContent) {
                 Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 10.dp).height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     TextButton("COMPARTILHAR LOG", Modifier.weight(1f).fillMaxHeight()) {
                         scope.launch {
