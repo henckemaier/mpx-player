@@ -49,10 +49,15 @@ data class PlayerUi(
     val repeat: RepeatMode = RepeatMode.OFF,
     val sourceLabel: String = "",
     val error: String? = null,
+    /**
+     * S-M1-3: tamanho do ciclo atual (TRK, FILES, TOTAL, RESTANTE). Com REPEAT ALL + shuffle, as
+     * entradas de [cycleSize] em diante são a PRÓXIMA VOLTA já sorteada e não contam.
+     */
+    val cycleSize: Int = queue.size,
 ) {
-    val totalMs: Long get() = queue.sumOf { it.track?.durationMs ?: 0L }
+    val totalMs: Long get() = queue.take(cycleSize).sumOf { it.track?.durationMs ?: 0L }
     val remainingMs: Long
-        get() = queue.drop(index.coerceAtLeast(0)).sumOf { it.track?.durationMs ?: 0L } -
+        get() = queue.take(cycleSize).drop(index.coerceAtLeast(0)).sumOf { it.track?.durationMs ?: 0L } -
             positionMs.coerceAtMost(current?.durationMs ?: 0)
 }
 
@@ -76,6 +81,7 @@ fun buildPlayerUi(p: PlayerState, track: (Long) -> Track?): PlayerUi {
         repeat = p.repeat,
         sourceLabel = p.sourceLabel,
         error = p.error,
+        cycleSize = if (p.cycleEnd in 1..queue.size) p.cycleEnd else queue.size,
     )
 }
 

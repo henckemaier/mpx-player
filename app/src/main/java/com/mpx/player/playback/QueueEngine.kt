@@ -35,9 +35,23 @@ class QueueEngine(
     /** setMediaItems chegou pela sessão: no próximo PLAYLIST_CHANGED aplica a regra de fila nova. */
     var newPlaylistPending = false
 
+    /**
+     * S-M1-2: último estado de shuffle APLICADO à lista. As reações comparam com o flag atual, então
+     * on-off-on antes de rodarem vira uma mudança só (ou nenhuma), nunca dois sorteios.
+     */
+    private var applied = player.shuffleModeEnabled
+
+    /**
+     * S-M1-1: chave da faixa ATUAL quando ela chegou sem chave (fila montada por outro controller).
+     * A atual nunca é substituída (cortaria o áudio); a chave fica aqui (por mediaId) até ela deixar
+     * de ser a atual e ser gravada nela de verdade.
+     */
+    private var currentKey: Pair<String, Double>? = null
+
     @OptIn(UnstableApi::class)
     fun attach() {
         (player as? ExoPlayer)?.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(player.mediaItemCount))
+        applied = player.shuffleModeEnabled
         player.addListener(this)
     }
 
@@ -50,54 +64,79 @@ class QueueEngine(
      * As reações rodam num post p/ DEPOIS do evento: mexer no player dentro do callback faz os
      * outros listeners (a MediaSession!) receberem eventos com estado já desatualizado, e a
      * sessão derruba o app (checkState em PlayerInfo.Builder; visto no QueueViaControllerTest).
-     * Cada reação relê o estado do player na hora de rodar.
      */
     private val handler = Handler(player.applicationLooper)
     private fun later(block: () -> Unit) { handler.post(block) }
 
-    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-        if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
-        later {
-            if (newPlaylistPending) {
-                newPlaylistPending = false
-                if (player.shuffleModeEnabled) shuffleNewPlaylist()
-            }
-            maintain()
-        }
-    }
-
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = later { maintain() }
-
-    /** true durante [setShuffleQuietly]: a próxima troca do flag NÃO reordena a lista. */
-    private var quiet = false
-
-    /**
-     * Muda o flag sem reordenar (fila restaurada já vem na ordem real salva). O evento é entregue
-     * de forma síncrona no fim do setShuffleModeEnabled, então a marca vale só para ele.
-     */
+    /** Muda o flag sem reordenar (fila restaurada já vem na ordem real salva). */
     fun setShuffleQuietly(enabled: Boolean) {
         if (player.shuffleModeEnabled == enabled) return
-        quiet = true
-        try { player.shuffleModeEnabled = enabled } finally { quiet = false }
+        player.shuffleModeEnabled = enabled
+        applied = enabled
     }
 
-    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-        val reorder = !quiet
-        later {
-            // Ligou e desligou antes de rodar: vale só o estado final.
-            if (reorder && player.shuffleModeEnabled == shuffleModeEnabled) {
-                if (shuffleModeEnabled) shuffleOn() else shuffleOff()
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) later { react() }
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = later { react() }
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = later { react() }
+    override fun onRepeatModeChanged(repeatMode: Int) = later { react() }
+
+    /** Única reação (idempotente): chaves, borda do shuffle, fila nova e voltas. */
+    private fun react() {
+        val shuffle = player.shuffleModeEnabled
+        if (shuffle) ensureKeys()
+        val fresh = newPlaylistPending && player.mediaItemCount > 0
+        if (fresh) newPlaylistPending = false
+        when {
+            shuffle != applied -> {
+                applied = shuffle
+                if (shuffle) {
+                    if (fresh) shuffleNewPlaylist() else shuffleOn()
+                } else {
+                    shuffleOff()
+                }
             }
-            maintain()
+            fresh && shuffle -> shuffleNewPlaylist()
         }
+        maintain()
     }
-
-    override fun onRepeatModeChanged(repeatMode: Int) = later { maintain() }
 
     // ------------------------------------------------------------------ leitura
 
-    private fun ords(): List<Double> = List(player.mediaItemCount) { player.getMediaItemAt(it).ord() }
+    private fun ords(): List<Double> {
+        val ck = currentKey
+        return List(player.mediaItemCount) {
+            val m = player.getMediaItemAt(it)
+            val o = m.ord()
+            if (o.isNaN() && ck != null && m.mediaId == ck.first) ck.second else o
+        }
+    }
     private fun laps(): List<Int> = List(player.mediaItemCount) { player.getMediaItemAt(it).lap() }
+
+    /**
+     * S-M1-1: toda entrada sem chave ganha uma ANTES de qualquer ordenação (a efetiva, pela posição:
+     * crescente e sem colisão). As outras são gravadas no item; a atual vai p/ [currentKey].
+     */
+    private fun ensureKeys() {
+        val n = player.mediaItemCount
+        val cur = player.currentMediaItemIndex
+        val raw = List(n) { player.getMediaItemAt(it).ord() } // sem a chave guardada da atual
+        if (raw.none { it.isNaN() }) { currentKey = null; return }
+        val eff = effectiveOrds(ords()) // a ex-atual sem chave usa a guardada em currentKey
+        var keepCurrent = false
+        for (i in 0 until n) {
+            if (!raw[i].isNaN()) continue
+            if (i == cur) {
+                currentKey = player.getMediaItemAt(i).mediaId to eff[i]
+                keepCurrent = true
+            } else {
+                player.replaceMediaItem(i, player.getMediaItemAt(i).let { it.withKeys(eff[i], it.lap()) })
+            }
+        }
+        if (!keepCurrent) currentKey = null
+    }
 
     // ------------------------------------------------------------------ regras
 
@@ -106,8 +145,7 @@ class QueueEngine(
         val n = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (n < 2 || cur !in 0 until n) return
-        val perm = upcomingShuffled(n, cur, random)
-        rekeyAround(cur, perm, physicalIsOriginal = true)
+        rekeyAround(cur, upcomingShuffled(n, cur, random), physicalIsOriginal = true)
     }
 
     /** Fila nova com shuffle: a escolhida primeiro, TODAS as outras sorteadas depois. */
@@ -115,7 +153,7 @@ class QueueEngine(
         val n = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (n < 2 || cur !in 0 until n) return
-        // A fila nova já chega com as chaves do app (posição na lista escolhida): mantém.
+        // A fila nova já chega com chaves (do app, ou de ensureKeys pela posição): mantém.
         rekeyAround(cur, startFirstShuffled(n, cur, random), physicalIsOriginal = false)
     }
 
@@ -143,8 +181,9 @@ class QueueEngine(
         val n = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (n < 2 || cur !in 0 until n) return
-        val eff = effectiveOrds(ords())
-        val order = originalOrder(ords(), cur)
+        val ords = ords()
+        val eff = effectiveOrds(ords)
+        val order = originalOrder(ords, cur)
         val k = order.indexOf(cur)
         val lap = player.getMediaItemAt(cur).lap()
         fun item(old: Int) = player.getMediaItemAt(old).withKeys(eff[old], lap)
@@ -154,25 +193,12 @@ class QueueEngine(
         player.replaceMediaItems(0, cur, before)
     }
 
-    /**
-     * Entrada sem chave de ordem original que NÃO é a atual (ex.: a que tocava sem chave quando o
-     * shuffle ligou) recebe a chave efetiva dela. A atual nunca é substituída (cortaria o áudio).
-     */
-    private fun keyMissing(cur: Int) {
-        val ords = ords()
-        if (ords.withIndex().none { (i, o) -> i != cur && o.isNaN() }) return
-        val eff = effectiveOrds(ords)
-        for (i in ords.indices) {
-            if (i != cur && ords[i].isNaN()) player.replaceMediaItem(i, player.getMediaItemAt(i).let { it.withKeys(eff[i], it.lap()) })
-        }
-    }
-
     /** Estado das voltas do REPEAT ALL com shuffle. Idempotente. */
     fun maintain() {
         val n = player.mediaItemCount
         val cur = player.currentMediaItemIndex
         if (n == 0 || cur !in 0 until n) return
-        if (player.shuffleModeEnabled) keyMissing(cur)
+        if (player.shuffleModeEnabled) ensureKeys()
         val laps = laps()
         val lapsMode = player.shuffleModeEnabled && player.repeatMode == Player.REPEAT_MODE_ALL
         if (!lapsMode) {

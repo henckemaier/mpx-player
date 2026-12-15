@@ -201,7 +201,7 @@ internal fun nextLineText(
 }
 
 private fun trkLabel(ui: PlayerUi) =
-    if (ui.queue.isEmpty()) "TRK --/--" else "TRK %02d/%02d".format(ui.index + 1, ui.queue.size)
+    if (ui.queue.isEmpty()) "TRK --/--" else "TRK %02d/%02d".format(ui.index + 1, ui.cycleSize)
 
 @Composable
 private fun NpCoverMeta(ui: PlayerUi, tech: TechInfo) {
