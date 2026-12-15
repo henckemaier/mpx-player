@@ -1,11 +1,16 @@
 package com.mpx.player.playback
 
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -200,12 +205,17 @@ class PlaybackService : MediaSessionService() {
                     // depois, na mesma instância, não dispara a camada B.
                     val byKey = startedByMediaButton
                     startedByMediaButton = false
-                    val r = runCatching { loadRestorable() }
+                    resumptionInFlight = true
+                    val loaded = try { runCatching { loadRestorable() } } finally { resumptionInFlight = false }
+                    val r = loaded
                         .onFailure { e -> noteResumption("ERRO ${e.javaClass.simpleName}: ${e.message}") }
                         .getOrNull()
                     if (r == null) {
                         noteResumption("SEM FILA RESTAURAVEL (porTecla=$byKey)")
-                        if (byKey) foregroundThenStop()
+                        if (byKey) {
+                            watchdog.disarm() // a camada B cumpre o contrato aqui; o vigia não repete
+                            if (!foregroundThenStop()) noteResumption("startForeground minimo FALHOU (camada B)")
+                        }
                         throw UnsupportedOperationException("sem fila salva")
                     }
                     restoringModes = true
@@ -298,10 +308,57 @@ class PlaybackService : MediaSessionService() {
     /** O serviço subiu por tecla de mídia (MpxMediaButtonReceiver -> startForegroundService). */
     private var startedByMediaButton = false
 
+    /**
+     * Vigia do start por tecla (ver [MediaButtonWatchdog]): cobre a fila VÁLIDA cuja reprodução falha
+     * logo / foco negado, em que o Media3 1.5.1 nunca chama startForeground. Main thread.
+     */
+    @VisibleForTesting
+    internal val watchdog = MediaButtonWatchdog(
+        handler = Handler(Looper.getMainLooper()),
+        mediaInForeground = { media3InForeground() },
+        player = { session?.player },
+        startBridge = { startBridgeForeground() },
+        endBridge = { stopService -> endBridgeForeground(stopService) },
+        foregroundThenStop = { foregroundThenStop() },
+        // Escopo que sobrevive ao onDestroy (o vigia pode parar o serviço logo depois da nota).
+        note = { msg -> val log = (application as MpxApp).container.crashLog; PERSIST_SCOPE.launch { log.note("PLAY-RESUME", msg) } },
+        busy = { resumptionInFlight },
+    )
+
+    /** onPlaybackResumption carregando a fila salva (para o vigia não matar uma retomada lenta). */
+    private var resumptionInFlight = false
+
+    @OptIn(UnstableApi::class)
+    private fun media3InForeground(): Boolean = isPlaybackOngoing
+
     @OptIn(UnstableApi::class)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) startedByMediaButton = true
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
+            startedByMediaButton = true
+            watchdog.arm()
+        }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** Ponte do vigia: cumpre o contrato com a notificação mínima SEM parar (o player está ativo). */
+    private fun startBridgeForeground(): Boolean = runCatching {
+        startForeground(
+            FALLBACK_NOTIFICATION_ID,
+            fallbackNotification(text = "RETOMANDO..."),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+        )
+    }.isSuccess
+
+    /** Fim da ponte: some a notificação mínima; sem o Media3 em 1º plano, sai do 1º plano e para. */
+    private fun endBridgeForeground(stopService: Boolean) {
+        if (stopService) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            runCatching { getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID) }
+            runCatching { stopSelf() }
+        } else {
+            // O Media3 já chamou startForeground com a notificação dele: só tira a nossa.
+            runCatching { getSystemService(NotificationManager::class.java).cancel(FALLBACK_NOTIFICATION_ID) }
+        }
     }
 
     /** Nota informativa no log local (sai no EXPORTAR, não soma no contador de falhas). */
@@ -317,6 +374,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        watchdog.cancel()
         persistNow()
         saver?.detach()
         saver = null
