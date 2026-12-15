@@ -27,3 +27,15 @@ object DownloadNotice {
 
     private const val MAX = 80
 }
+
+/**
+ * POST_NOTIFICATIONS (Android 13+) ao tocar BAIXAR: pede no MÁXIMO uma vez por processo. Negar não
+ * bloqueia nada (o download roda sem notificação) e o app nunca espera uma resposta que o sistema
+ * pode não mostrar (depois de 2 negativas o Android nem exibe o diálogo). PURO.
+ */
+object NotificationPermissionGate {
+    @Volatile var askedThisProcess = false
+
+    fun shouldAsk(sdkInt: Int, granted: Boolean, alreadyAsked: Boolean = askedThisProcess): Boolean =
+        sdkInt >= 33 && !granted && !alreadyAsked
+}

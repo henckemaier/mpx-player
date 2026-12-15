@@ -192,8 +192,22 @@ class PlaybackService : MediaSessionService() {
                     mediaSession: MediaSession,
                     controller: MediaSession.ControllerInfo,
                 ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
-                    // S-M2-4: sem fila salva o future falha; o Media3 trata (ignora o PLAY) sem crash.
-                    val r = loadRestorable() ?: throw UnsupportedOperationException("sem fila salva")
+                    // Sem nada restaurável (sem arquivo, JSON inválido/v=99, faixas apagadas, sem permissão
+                    // de mídia): o future falha. Se o serviço subiu por tecla de mídia
+                    // (startForegroundService), cumpre o contrato do Android antes (camada B): sem isso
+                    // era ANR/crash "startForegroundService() did not then call startForeground()".
+                    // (ii) a marca de "subiu por tecla" vale só para ESTA retomada: um RETOMAR da UI
+                    // depois, na mesma instância, não dispara a camada B.
+                    val byKey = startedByMediaButton
+                    startedByMediaButton = false
+                    val r = runCatching { loadRestorable() }
+                        .onFailure { e -> noteResumption("ERRO ${e.javaClass.simpleName}: ${e.message}") }
+                        .getOrNull()
+                    if (r == null) {
+                        noteResumption("SEM FILA RESTAURAVEL (porTecla=$byKey)")
+                        if (byKey) foregroundThenStop()
+                        throw UnsupportedOperationException("sem fila salva")
+                    }
                     restoringModes = true
                     try {
                         player.repeatMode = r.repeat
@@ -227,7 +241,8 @@ class PlaybackService : MediaSessionService() {
         val msg = "restore $what: salvas=${s.items.size} idx=${s.index} pos=${s.positionMs} shuffle=${s.shuffle} " +
             "repeat=${s.repeat} salvoEm=${s.savedAt} -> restauradas=${r?.items?.size ?: 0} idx=${r?.index} pos=${r?.positionMs}"
         val log = (application as MpxApp).container.crashLog
-        withContext(Dispatchers.IO) { log.record("QUEUE-RESTORE", QueueRestoreNote(msg)) }
+        // Nota informativa: sai no EXPORTAR do log, mas não soma no contador de falhas.
+        withContext(Dispatchers.IO) { log.note("QUEUE-RESTORE", msg) }
     }
 
     /** Põe a fila restaurada no player SEM tocar e sem reordenar (já vem na ordem real). */
@@ -280,6 +295,21 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
+    /** O serviço subiu por tecla de mídia (MpxMediaButtonReceiver -> startForegroundService). */
+    private var startedByMediaButton = false
+
+    @OptIn(UnstableApi::class)
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) startedByMediaButton = true
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    /** Nota informativa no log local (sai no EXPORTAR, não soma no contador de falhas). */
+    private suspend fun noteResumption(msg: String) {
+        val log = (application as MpxApp).container.crashLog
+        withContext(Dispatchers.IO) { log.note("PLAY-RESUME", msg) }
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         persistNow()
         val player = session?.player
@@ -310,6 +340,3 @@ class PlaybackService : MediaSessionService() {
         const val FADE_IN_MS = 1_500L
     }
 }
-
-/** N-1: nota de diagnóstico (não é falha) gravada no log local. */
-private class QueueRestoreNote(message: String) : Exception(message)

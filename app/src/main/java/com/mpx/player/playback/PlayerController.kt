@@ -56,6 +56,9 @@ data class PlayerState(
     val currentId: Long? get() = queue.getOrNull(index)
 }
 
+/** Aviso com DESFAZER (proto 3/4). [id] muda a cada aviso (reinicia o timer da UI). */
+data class UndoNotice(val text: String, val id: Long)
+
 data class VolumeState(val level: Int = 0, val max: Int = 15, val muted: Boolean = false)
 
 /** Fachada da UI sobre o MediaController conectado ao [PlaybackService]. */
@@ -297,32 +300,49 @@ class PlayerController(
         }
     }
 
-    /**
-     * REEMBARALHAR (A7: só existe com o shuffle ligado): sorteia de novo as PRÓXIMAS da volta atual,
-     * numa troca só (A8: replaceMediaItems, sem "piscar"). Histórico e faixa atual não mudam.
-     */
-    fun reshuffle() {
-        val c = controller ?: return
-        if (!c.shuffleModeEnabled) return
-        val cur = c.currentMediaItemIndex
-        val n = c.mediaItemCount
-        if (cur !in 0 until n) return
-        val lap = c.getMediaItemAt(cur).lap()
-        var end = cur + 1
-        while (end < n && c.getMediaItemAt(end).lap() == lap) end++
-        if (end - cur - 1 < 2) return
-        val items = (cur + 1 until end).map { c.getMediaItemAt(it) }.shuffled()
-        c.replaceMediaItems(cur + 1, end, items)
+    // ------------------------------------------------------------ M3: edição da fila com DESFAZER
+
+    private val _undo = MutableStateFlow<UndoNotice?>(null)
+    /** Último aviso desfazível ("> REMOVIDA: X" + [DESFAZER]); a UI mostra por 4 s. */
+    val undo: StateFlow<UndoNotice?> = _undo.asStateFlow()
+    private var undoAction: (() -> Boolean)? = null
+    private var undoSeq = 0L
+
+    private fun edit(block: (QueueEditor) -> QueueEditor.Edit?) = withController { c ->
+        val e = block(QueueEditor(c)) ?: return@withController
+        undoAction = e.undo
+        _undo.value = if (e.undo != null) UndoNotice(e.text, ++undoSeq) else null
+        _notices.tryEmit(e.text)
     }
 
-    /** Remove tudo da fila exceto a faixa atual. */
-    fun clearQueue() {
-        val c = controller ?: return
-        val cur = c.currentMediaItemIndex
-        if (c.mediaItemCount == 0) return
-        if (cur + 1 < c.mediaItemCount) c.removeMediaItems(cur + 1, c.mediaItemCount)
-        if (cur > 0) c.removeMediaItems(0, cur)
+    /** DESFAZER do último aviso. */
+    fun undoLast() {
+        val a = undoAction ?: return
+        undoAction = null
+        _undo.value = null
+        // M3-1: feedback honesto quando a fila mudou demais para desfazer.
+        withController { if (!a()) _notices.tryEmit("> NÃO FOI POSSÍVEL DESFAZER") }
     }
+
+    fun dismissUndo() { undoAction = null; _undo.value = null }
+
+    private fun items(tracks: List<Track>) =
+        playableQueue(tracks, 0) { it.uri.scheme }.first.map { it.toMediaItem() }
+
+    /** TOCAR A SEGUIR (menu da faixa, proto 4). */
+    fun playNext(tracks: List<Track>) = items(tracks).let { m -> edit { it.playNext(m) } }
+    /** ADICIONAR À FILA (menu da faixa, proto 4). */
+    fun addToQueue(tracks: List<Track>) = items(tracks).let { m -> edit { it.addToQueue(m) } }
+    /** [×] / deslizar / REMOVER (proto 3). */
+    fun removeAt(index: Int) = edit { it.removeAt(index) }
+    /** Arrastar (proto 3). */
+    fun move(from: Int, to: Int) = edit { it.move(from, to) }
+    /** TOCAR A SEGUIR / IR PARA O TOPO na QUEUE. */
+    fun moveToNext(index: Int) = edit { it.moveToNext(index) }
+    /** REEMBARALHAR (A7: só com shuffle ligado), troca atômica (A8), com DESFAZER. */
+    fun reshuffle() = edit { it.reshuffle() }
+    /** CLEAR: tudo menos a atual, com DESFAZER. */
+    fun clearQueue() = edit { it.clear() }
 
     fun readVolume(): VolumeState = VolumeState(
         level = audio.getStreamVolume(AudioManager.STREAM_MUSIC),

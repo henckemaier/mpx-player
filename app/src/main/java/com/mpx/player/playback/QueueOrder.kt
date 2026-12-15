@@ -15,6 +15,8 @@ import kotlin.random.Random
 object QueueKeys {
     const val ORD = "mpx.ord"
     const val LAP = "mpx.lap"
+    /** Marca da edição (DESFAZER de TOCAR A SEGUIR/ADICIONAR). Não vai para as cópias da volta. */
+    const val EDIT = "mpx.edit"
 }
 
 /**
@@ -139,6 +141,20 @@ fun ordAfter(ords: List<Double>, current: Int): Double {
     val c = eff[current]
     val nextBigger = eff.filter { it > c }.minOrNull()
     return if (nextBigger == null) c + 1.0 else (c + nextBigger) / 2.0
+}
+
+/**
+ * [count] chaves crescentes logo depois da atual na ordem original (TOCAR A SEGUIR com várias
+ * faixas): espaçadas entre a chave da atual e a próxima chave maior.
+ */
+fun ordsAfter(ords: List<Double>, current: Int, count: Int): DoubleArray {
+    if (count <= 0) return DoubleArray(0)
+    if (current !in ords.indices) { val b = ordAtEnd(ords); return DoubleArray(count) { b + it } }
+    val eff = effectiveOrds(ords)
+    val c = eff[current]
+    val next = eff.filter { it > c }.minOrNull()
+    val step = if (next == null) 1.0 else (next - c) / (count + 1)
+    return DoubleArray(count) { c + step * (it + 1) }
 }
 
 /** Chave da entrada inserida por ADICIONAR À FILA: fim da ordem original. */

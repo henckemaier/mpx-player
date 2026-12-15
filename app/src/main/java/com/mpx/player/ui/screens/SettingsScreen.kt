@@ -402,10 +402,12 @@ private fun DownloadBody(
         pendingUrl = null
     }
     fun go(u: String) {
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) !=
+        val granted = android.os.Build.VERSION.SDK_INT < 33 ||
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
+        // Pede no máximo 1x por processo; negado = baixa assim mesmo, sem notificação.
+        if (com.mpx.player.data.NotificationPermissionGate.shouldAsk(android.os.Build.VERSION.SDK_INT, granted)) {
+            com.mpx.player.data.NotificationPermissionGate.askedThisProcess = true
             pendingUrl = u
             askNotif.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         } else {

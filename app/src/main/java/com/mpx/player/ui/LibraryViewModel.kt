@@ -113,6 +113,9 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     fun toggleSort() = ascending.update { !it }
 
     fun rescan() { app.library.rescan() }
+    /** TOCAR A SEGUIR / ADICIONAR A FILA (M3): a API de edição da fila vive no PlayerController. */
+    fun playNext(tracks: List<Track>) = app.player.playNext(tracks)
+    fun addToQueue(tracks: List<Track>) = app.player.addToQueue(tracks)
     fun openAlbum(a: Album) { openedAlbumId.value = a.id }
     fun closeAlbum() { openedAlbumId.value = null }
     /** TOCAR: na ordem do álbum, shuffle desligado. */
