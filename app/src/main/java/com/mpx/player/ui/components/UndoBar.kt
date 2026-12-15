@@ -37,7 +37,7 @@ const val UNDO_VISIBLE_MS = 4_000L
  * Chamado no shell, então vale para QUEUE e LIB.
  */
 @Composable
-fun rememberUndoUi(source: StateFlow<UndoNotice?>, onUndo: () -> Unit): UndoUi {
+fun rememberUndoUi(source: StateFlow<UndoNotice?>, onExpire: () -> Unit, onUndo: () -> Unit): UndoUi {
     val latest by source.collectAsStateWithLifecycle()
     var shown by remember { mutableStateOf<UndoNotice?>(null) }
     LaunchedEffect(latest?.id) {
@@ -45,6 +45,7 @@ fun rememberUndoUi(source: StateFlow<UndoNotice?>, onUndo: () -> Unit): UndoUi {
         if (latest != null) {
             delay(UNDO_VISIBLE_MS)
             shown = null
+            onExpire()
         }
     }
     return UndoUi(shown) {

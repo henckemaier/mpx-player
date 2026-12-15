@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -363,7 +364,7 @@ private fun PlayedHeader(row: QueueRow.PlayedHeader, onToggle: () -> Unit) {
             .tap(onClick = onToggle)
             .semantics { stateDescription = if (row.expanded) "Expandido" else "Recolhido" }
             .padding(horizontal = 10.dp)
-            .wrapCenter(),
+            .wrapContentHeight(Alignment.CenterVertically),
         size = 12.sp, color = Mpx.colors.dim,
     )
     DashedDivider()
@@ -376,12 +377,6 @@ private fun SectionDivider(row: QueueRow.Divider) {
         size = 10.sp, color = Mpx.colors.dim, align = TextAlign.Center,
     )
 }
-
-/** Centraliza o texto na vertical dentro de uma altura fixa maior que ele. */
-private fun Modifier.wrapCenter(): Modifier = this.then(Modifier.wrapContentHeightCenter())
-
-private fun Modifier.wrapContentHeightCenter(): Modifier =
-    this.then(androidx.compose.foundation.layout.wrapContentHeight(Alignment.CenterVertically))
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
