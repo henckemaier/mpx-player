@@ -161,6 +161,7 @@ class PlayerController(
                 positionMs = c.currentPosition.coerceAtLeast(0),
                 durationMs = c.duration.takeIf { d -> d > 0 } ?: 0L,
                 shuffle = c.shuffleModeEnabled,
+                sourceLabel = c.queueLabel(),
                 repeat = when (c.repeatMode) {
                     Player.REPEAT_MODE_ALL -> RepeatMode.ALL
                     Player.REPEAT_MODE_ONE -> RepeatMode.ONE
@@ -189,7 +190,9 @@ class PlayerController(
         // 1.8: chave da ordem original = posição na lista escolhida (o shuffle reordena de verdade).
         val items = queue.mapIndexed { i, t -> t.toMediaItem().withKeys(i.toDouble(), 0) }
         withController { c ->
-            _state.update { it.copy(sourceLabel = label, error = null) }
+            _state.update { it.copy(error = null) }
+            // A11: o rótulo vive no player (playlistMetadata) p/ ser salvo junto com a fila.
+            c.playlistMetadata = labelMetadata(label)
             // A4 (decisão 1): NÃO desliga mais o shuffle. Com ele ligado, o PlaybackService põe a
             // faixa escolhida primeiro na ordem embaralhada (todas tocam, mesmo com repeat OFF).
             c.setMediaItems(items, start, 0L)
@@ -217,6 +220,19 @@ class PlayerController(
     }
 
     fun play() = withController { it.prepare(); it.play() }
+
+    /**
+     * A11 (proto 5): RETOMAR ÚLTIMA FILA. PLAY com o player vazio faz a sessão chamar
+     * onPlaybackResumption (o mesmo caminho do Bluetooth); sem fila salva, avisa.
+     */
+    fun resumeLastQueue() = withController { c ->
+        if (c.mediaItemCount > 0) return@withController
+        c.play()
+        scope.launch {
+            delay(1_500)
+            if (controller?.mediaItemCount == 0) _notices.tryEmit("> NENHUMA FILA SALVA")
+        }
+    }
     private fun clearErrorByUser() = _state.update { it.copy(error = reducePlayerError(it.error, PlayerErrorEvent.USER_ACTION)) }
 
     fun next() = withController { c ->
@@ -306,24 +322,5 @@ class PlayerController(
         pollVolume()
     }
 
-    private fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
-        .setMediaId(id.toString())
-        .setUri(uri)
-        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .setArtworkUri(ContentUris.withAppendedId(ALBUM_ART, albumId))
-                .setIsPlayable(true)
-                .setIsBrowsable(false)
-                .setExtras(Bundle().apply { putLong("albumId", albumId) })
-                .build(),
-        )
-        .build()
-
-    private companion object {
-        val ALBUM_ART: Uri = Uri.parse("content://media/external/audio/albumart")
-    }
+    private fun Track.toMediaItem(): MediaItem = trackMediaItem(id, uri, title, artist, album, albumId)
 }

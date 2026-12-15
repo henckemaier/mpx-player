@@ -271,6 +271,7 @@ private fun MainContent(
                 clear = playerVm::clearQueue,
                 play = { playerVm.play(); onTab(Tab.PLAY) },
                 openLibrary = { onTab(Tab.LIB) },
+                resume = playerVm::resumeLastQueue,
             ),
         )
         Tab.EQ -> {

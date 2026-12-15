@@ -68,12 +68,28 @@ class QueueEngine(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = later { maintain() }
 
-    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = later {
-        // Ligou e desligou antes de rodar: vale só o estado final.
-        if (player.shuffleModeEnabled == shuffleModeEnabled) {
-            if (shuffleModeEnabled) shuffleOn() else shuffleOff()
+    /** true durante [setShuffleQuietly]: a próxima troca do flag NÃO reordena a lista. */
+    private var quiet = false
+
+    /**
+     * Muda o flag sem reordenar (fila restaurada já vem na ordem real salva). O evento é entregue
+     * de forma síncrona no fim do setShuffleModeEnabled, então a marca vale só para ele.
+     */
+    fun setShuffleQuietly(enabled: Boolean) {
+        if (player.shuffleModeEnabled == enabled) return
+        quiet = true
+        try { player.shuffleModeEnabled = enabled } finally { quiet = false }
+    }
+
+    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+        val reorder = !quiet
+        later {
+            // Ligou e desligou antes de rodar: vale só o estado final.
+            if (reorder && player.shuffleModeEnabled == shuffleModeEnabled) {
+                if (shuffleModeEnabled) shuffleOn() else shuffleOff()
+            }
+            maintain()
         }
-        maintain()
     }
 
     override fun onRepeatModeChanged(repeatMode: Int) = later { maintain() }
