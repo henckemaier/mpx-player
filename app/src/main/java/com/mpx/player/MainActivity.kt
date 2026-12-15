@@ -67,6 +67,8 @@ import com.mpx.player.ui.screens.BootScreen
 import com.mpx.player.ui.screens.EqActions
 import com.mpx.player.ui.screens.EqScreen
 import com.mpx.player.ui.screens.LibraryScreen
+import com.mpx.player.ui.screens.MiniPlayerActions
+import com.mpx.player.ui.screens.rememberCmdLog
 import com.mpx.player.ui.screens.NowPlayingActions
 import com.mpx.player.ui.screens.NowPlayingScreen
 import com.mpx.player.ui.screens.QueueActions
@@ -198,19 +200,22 @@ private fun MpxRoot(container: AppContainer, settings: UserSettings) {
 private fun MainShell(tab: Tab, onTab: (Tab) -> Unit, libraryFiles: Int, onReboot: () -> Unit) {
     val playerVm = mpxViewModel { PlayerViewModel(it) }
     val player by playerVm.ui.collectAsStateWithLifecycle()
+    // O CMD.LOG vive no shell (não na tela PLAY): trocas de modo feitas em outras abas (ex.: ALEATÓRIO
+    // na LIB) também viram linha, mesmo com a tela PLAY ainda não composta.
+    val cmdLog = rememberCmdLog(player, playerVm.notices)
 
     if (Mpx.landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MpxNavRail(tab, onTab)
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MpxHeader { HeaderRight(tab, libraryFiles) }
-                MainContent(tab, onTab, player, playerVm, onReboot)
+                MainContent(tab, onTab, player, playerVm, cmdLog, onReboot)
             }
         }
     } else {
         MpxHeader { HeaderRight(tab, libraryFiles) }
         MpxNav(tab, onTab)
-        MainContent(tab, onTab, player, playerVm, onReboot)
+        MainContent(tab, onTab, player, playerVm, cmdLog, onReboot)
     }
 }
 
@@ -231,6 +236,7 @@ private fun MainContent(
     onTab: (Tab) -> Unit,
     player: PlayerUi,
     playerVm: PlayerViewModel,
+    cmdLog: List<String>,
     onReboot: () -> Unit,
 ) {
     when (tab) {
@@ -241,7 +247,7 @@ private fun MainContent(
             val favorite by playerVm.favorite.collectAsStateWithLifecycle()
             val playlists by playerVm.playlists.collectAsStateWithLifecycle()
             NowPlayingScreen(
-                player, tech, lyrics, volume, favorite, playlists, playerVm.notices,
+                player, tech, lyrics, volume, favorite, playlists, cmdLog,
                 NowPlayingActions(
                     toggle = playerVm::toggle,
                     next = { playerVm.next() },
@@ -261,7 +267,11 @@ private fun MainContent(
         Tab.LIB -> {
             val vm = mpxViewModel { LibraryViewModel(it) }
             val ui by vm.ui.collectAsStateWithLifecycle()
-            LibraryScreen(ui, player, vm, onOpenPlayer = { onTab(Tab.PLAY) })
+            LibraryScreen(
+                ui, player, vm,
+                MiniPlayerActions(previous = playerVm::previous, toggle = playerVm::toggle, next = playerVm::next),
+                onOpenPlayer = { onTab(Tab.PLAY) },
+            )
         }
         Tab.QUEUE -> QueueScreen(
             player,

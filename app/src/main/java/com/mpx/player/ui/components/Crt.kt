@@ -39,7 +39,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -219,7 +224,7 @@ fun InvertedBar(left: String, right: String = "", glow: Boolean = true, trailing
             .then(if (glow && Mpx.style.glow) Modifier.glow(c.accent) else Modifier)
             .background(c.accent)
             .padding(start = 10.dp, end = if (trailing != null) 0.dp else 10.dp)
-            .height(30.dp),
+            .height(if (trailing != null) 48.dp else 30.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -326,6 +331,8 @@ fun SegmentBar(
     height: Dp = 16.dp,
     onColor: Color = Mpx.colors.accent,
     onSeek: ((Float) -> Unit)? = null,
+    /** Descrição para leitor de tela quando a barra é arrastável (vira um slider semântico). */
+    description: String? = null,
 ) {
     val c = Mpx.colors
     Row(
@@ -333,6 +340,13 @@ fun SegmentBar(
             .fillMaxWidth()
             .height(height)
             .frame()
+            .then(
+                if (onSeek == null) Modifier else Modifier.semantics {
+                    if (description != null) contentDescription = description
+                    progressBarRangeInfo = ProgressBarRangeInfo(lit.toFloat(), 0f..count.toFloat(), (count - 1).coerceAtLeast(0))
+                    setProgress { v -> onSeek((v / count).coerceIn(0f, 1f)); true }
+                },
+            )
             .then(
                 if (onSeek == null) Modifier else Modifier.pointerInput(Unit) {
                     awaitEachGesture {
