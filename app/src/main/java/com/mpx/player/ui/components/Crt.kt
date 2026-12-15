@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.constrainHeight
@@ -39,7 +40,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -219,7 +225,7 @@ fun InvertedBar(left: String, right: String = "", glow: Boolean = true, trailing
             .then(if (glow && Mpx.style.glow) Modifier.glow(c.accent) else Modifier)
             .background(c.accent)
             .padding(start = 10.dp, end = if (trailing != null) 0.dp else 10.dp)
-            .height(30.dp),
+            .height(if (trailing != null) 48.dp else 30.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -286,9 +292,18 @@ fun TextButton(
     size: TextUnit = 12.sp,
     display: Boolean = false,
     border: Color? = null,
+    /** M4-2: rótulo p/ leitor de tela quando o texto é só um símbolo ("-", "+"). */
+    contentDescription: String? = null,
     onClick: () -> Unit,
-) = MpxButton(modifier, filled, border, onClick = onClick) { fg ->
-    Txt(text, Modifier.padding(horizontal = 10.dp), size = size, display = display, color = fg, align = TextAlign.Center)
+) = MpxButton(
+    if (contentDescription != null) modifier.semantics { this.contentDescription = contentDescription } else modifier,
+    filled, border, onClick = onClick,
+) { fg ->
+    Txt(
+        text,
+        Modifier.padding(horizontal = 10.dp).let { if (contentDescription != null) it.clearAndSetSemantics {} else it },
+        size = size, display = display, color = fg, align = TextAlign.Center,
+    )
 }
 
 @Composable
@@ -326,6 +341,8 @@ fun SegmentBar(
     height: Dp = 16.dp,
     onColor: Color = Mpx.colors.accent,
     onSeek: ((Float) -> Unit)? = null,
+    /** Descrição para leitor de tela quando a barra é arrastável (vira um slider semântico). */
+    description: String? = null,
 ) {
     val c = Mpx.colors
     Row(
@@ -333,6 +350,13 @@ fun SegmentBar(
             .fillMaxWidth()
             .height(height)
             .frame()
+            .then(
+                if (onSeek == null) Modifier else Modifier.semantics {
+                    if (description != null) contentDescription = description
+                    progressBarRangeInfo = ProgressBarRangeInfo(lit.toFloat(), 0f..count.toFloat(), (count - 1).coerceAtLeast(0))
+                    setProgress { v -> onSeek((v / count).coerceIn(0f, 1f)); true }
+                },
+            )
             .then(
                 if (onSeek == null) Modifier else Modifier.pointerInput(Unit) {
                     awaitEachGesture {

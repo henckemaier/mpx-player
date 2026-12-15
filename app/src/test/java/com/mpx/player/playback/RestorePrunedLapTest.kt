@@ -39,11 +39,11 @@ class RestorePrunedLapTest {
         val p = newPlayer()
         val e = QueueEngine(p, Random(seed)).also { it.attach() }
         p.setMediaItems((1L..5L).map { item(it) }, 0, 0)
-        p.prepare(); TestPlayerRunHelper.runUntilPlaybackState(p, Player.STATE_READY); settle()
+        p.prepare(); waitState(p, Player.STATE_READY); settle()
         p.repeatMode = Player.REPEAT_MODE_ALL; settle()
         p.shuffleModeEnabled = true; settle()
         repeat(4) {
-            p.play(); TestPlayerRunHelper.runUntilPositionDiscontinuity(p, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+            p.play(); waitDiscontinuity(p, Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
             p.pause(); settle()
         }
         assertEquals(9, p.mediaItemCount) // ciclo 5 + volta anexada 4

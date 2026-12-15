@@ -65,7 +65,7 @@ class RobolectricSmokeTest {
     private fun load5(startIndex: Int = 0) {
         player.setMediaItems((1..5).map { item(it) }, startIndex, 0L)
         player.prepare()
-        TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY)
+        waitState(player, Player.STATE_READY)
     }
 
     private fun physicalShuffle() {
@@ -151,7 +151,7 @@ class RobolectricSmokeTest {
     @Test fun extrasDoMediaMetadata_sobrevivemNaTimeline() {
         player.setMediaItems(listOf(item(1, 1.5), item(2, 2.25), item(3, 0.125)))
         player.prepare()
-        TestPlayerRunHelper.runUntilPlaybackState(player, Player.STATE_READY)
+        waitState(player, Player.STATE_READY)
         assertEquals(1.5, player.getMediaItemAt(0).mediaMetadata.extras!!.getDouble("ord"), 0.0)
         assertEquals(2.25, player.getMediaItemAt(1).mediaMetadata.extras!!.getDouble("ord"), 0.0)
         val w = androidx.media3.common.Timeline.Window()

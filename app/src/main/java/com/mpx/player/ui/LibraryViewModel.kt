@@ -14,6 +14,7 @@ import com.mpx.player.model.Album
 import com.mpx.player.model.Artist
 import com.mpx.player.model.Playlist
 import com.mpx.player.model.Track
+import com.mpx.player.ui.components.formatTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,15 @@ fun trackSourceLabel(query: String): String {
     val q = query.trim().lowercase()
     return if (q.isEmpty()) "/all_tracks" else "/busca:$q"
 }
+
+/** Ano do álbum: o menor ano informado pelas faixas (0/ausente = desconhecido). PURO. */
+fun albumYear(tracks: List<Track>): Int? = tracks.mapNotNull { it.year }.filter { it > 0 }.minOrNull()
+
+/** "ARTISTA · ANO" (sem o ano quando não existe). PURO. */
+fun albumSubtitle(artist: String, year: Int?): String = artist.uppercase() + (if (year != null) " · $year" else "")
+
+/** "nn TRK · mm:ss" do cabeçalho do detalhe do álbum. PURO. */
+fun albumMeta(trackCount: Int, durationMs: Long): String = "%02d TRK · %s".format(trackCount, formatTime(durationMs))
 
 enum class LibFilter { PLAYLISTS, ALBUNS, ARTISTAS, FAIXAS }
 
@@ -59,6 +69,8 @@ data class LibraryUi(
     val favoriteKeys: Set<String> = emptySet(),
     /** Último scan falhou (N2): a LIB mostra erro + ESCANEAR DE NOVO em vez de "0 FILES". */
     val scanFailed: Boolean = false,
+    /** Álbum aberto na tela de detalhe (LIB > ÁLBUNS), resolvido contra a biblioteca inteira (não filtrado pela busca). */
+    val openedAlbum: Album? = null,
 )
 
 class LibraryViewModel(private val app: AppContainer) : ViewModel() {
@@ -66,14 +78,15 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     private val query = MutableStateFlow("")
     private val ascending = MutableStateFlow(true)
     private val openedId = MutableStateFlow<String?>(null)
+    private val openedAlbumId = MutableStateFlow<Long?>(null)
 
     private data class Inputs(val lib: LibraryState, val f: LibFilter, val q: String, val asc: Boolean)
 
     val ui: StateFlow<LibraryUi> = combine(
         combine(app.library.state, filter, query, ascending) { lib, f, q, asc -> Inputs(lib, f, q, asc) },
         app.playlists.playlists,
-        openedId,
-    ) { inp, pls, opened ->
+        combine(openedId, openedAlbumId) { p, a -> p to a },
+    ) { inp, pls, (opened, albumId) ->
         val (lib, f, q, asc) = inp
         val needle = q.trim().lowercase()
         fun ok(vararg s: String) = needle.isEmpty() || s.any { it.lowercase().contains(needle) }
@@ -88,17 +101,24 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
             }
         }
         val favKeys = pls.firstOrNull { it.id == Playlist.FAVORITES_ID }?.trackKeys?.toSet() ?: emptySet()
-        LibraryUi(f, q, asc, albums, artists, tracks, lib.tracks.size, lib.scanned, playlistUis, openedPl, favKeys, scanFailed = lib.scanFailed)
+        LibraryUi(f, q, asc, albums, artists, tracks, lib.tracks.size, lib.scanned, playlistUis, openedPl, favKeys, scanFailed = lib.scanFailed, openedAlbum = albumId?.let { id -> lib.albums.firstOrNull { it.id == id } })
     }.state(this, LibraryUi())
 
     fun setFilter(f: LibFilter) {
         filter.value = f
         if (f != LibFilter.PLAYLISTS) openedId.value = null
+        if (f != LibFilter.ALBUNS) openedAlbumId.value = null
     }
     fun setQuery(q: String) { query.value = q }
     fun toggleSort() = ascending.update { !it }
 
     fun rescan() { app.library.rescan() }
+    fun openAlbum(a: Album) { openedAlbumId.value = a.id }
+    fun closeAlbum() { openedAlbumId.value = null }
+    /** TOCAR: na ordem do álbum, shuffle desligado. */
+    fun playAlbumInOrder(a: Album) = app.player.playInOrder(a.tracks, a.title)
+    /** ALEATÓRIO: shuffle ligado, começando por uma faixa sorteada. */
+    fun playAlbumShuffled(a: Album) = app.player.playShuffled(a.tracks, a.title)
     fun playAlbum(a: Album) = app.player.play(a.tracks, 0, a.title)
     fun playArtist(a: Artist) = app.player.play(a.tracks, 0, a.name)
     /** Rótulo de origem: "/busca:<query>" com busca ativa; "/all_tracks" sem busca; [label] força outro (ex.: playlist). */
@@ -119,6 +139,13 @@ class LibraryViewModel(private val app: AppContainer) : ViewModel() {
     }
     fun openPlaylist(id: String) { openedId.value = id }
     fun closePlaylist() { openedId.value = null }
+    fun playPlaylistInOrder(id: String) = playlistTracks(id)?.let { (n, t) -> app.player.playInOrder(t, "/" + n.lowercase()) }
+    fun playPlaylistShuffled(id: String) = playlistTracks(id)?.let { (n, t) -> app.player.playShuffled(t, "/" + n.lowercase()) }
+    private fun playlistTracks(id: String): Pair<String, List<Track>>? {
+        val p = app.playlists.playlists.value.firstOrNull { it.id == id } ?: return null
+        val tracks = app.library.state.value.tracksForKeys(p.trackKeys)
+        return if (tracks.isEmpty()) null else p.name to tracks
+    }
     fun playPlaylist(id: String) {
         val p = app.playlists.playlists.value.firstOrNull { it.id == id } ?: return
         val tracks = app.library.state.value.tracksForKeys(p.trackKeys)
