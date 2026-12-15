@@ -114,7 +114,7 @@ class PlayResumeWatchdogSonarTest {
     )
 
     /** a) fila valida + arquivo apagado + tecla PLAY: o contrato do startForegroundService deve ser cumprido em ate 5 s virtuais. */
-    @Test fun `retomada com arquivo apagado - startForeground e chamado antes de parar (SEM o vigia FALHA: prova o furo)`() {
+    @Test fun `retomada com arquivo apagado - startForeground e chamado antes de parar (sem o vigia falharia - prova o furo)`() {
         writeValidQueue()
         val controller = Robolectric.buildService(PlaybackService::class.java, mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY))
         val service = controller.create().startCommand(0, 1).get()
@@ -132,6 +132,58 @@ class PlayResumeWatchdogSonarTest {
             val iStart = ev.indexOfFirst { it.startsWith("start:") }; val iStop = ev.indexOfFirst { it.startsWith("stop:") }
             assertTrue("startForeground depois do stop (eventos=$ev)", iStop < 0 || iStart in 0 until iStop)
         }
+        controller.destroy()
+    }
+
+    /** a2) o vigia termina o trabalho: sem 1o plano do Media3, e o servico encerra (nada fica preso). */
+    @Test fun `retomada com arquivo apagado - servico encerra e o vigia volta a IDLE`() {
+        writeValidQueue()
+        val controller = Robolectric.buildService(PlaybackService::class.java, mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY))
+        val service = controller.create().startCommand(0, 1).get()
+        val looper = shadowOf(Looper.getMainLooper())
+        val deadline = System.currentTimeMillis() + 8_000
+        while (System.currentTimeMillis() < deadline) { looper.idle(); Thread.sleep(25) }
+        looper.idleFor(8, TimeUnit.SECONDS)
+        looper.idle()
+        assertTrue("o vigia terminou (estado=${service.watchdog.state})", service.watchdog.state == MediaButtonWatchdog.State.IDLE)
+        assertTrue("o servico encerrou (nao fica preso em 1o plano com o player parado)", shadowOf(service).isStoppedBySelf)
+        controller.destroy()
+    }
+
+    /** f) start que NAO e tecla de midia (UI/MediaController) nao arma o vigia nem posta a notificacao minima. */
+    @Test fun `start sem ACTION_MEDIA_BUTTON nao arma o vigia e nao posta a notificacao minima`() {
+        writeValidQueue()
+        val controller = Robolectric.buildService(PlaybackService::class.java, Intent(ctx, PlaybackService::class.java))
+        val service = controller.create().startCommand(0, 1).get()
+        assertTrue(service.watchdog.state == MediaButtonWatchdog.State.IDLE)
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(6, TimeUnit.SECONDS); looper.idle()
+        assertTrue("sem vigia, sem notificacao minima (eventos=${RecordingFgsShadow.events})",
+            RecordingFgsShadow.events.none { it == "start:$FALLBACK_NOTIFICATION_ID" })
+        controller.destroy()
+    }
+
+    /** e) onDestroy cancela o vigia: depois de destruir, avancar o tempo nao chama startForeground. */
+    @Test fun `onDestroy cancela o vigia - nenhum startForeground depois de destruir`() {
+        val controller = Robolectric.buildService(PlaybackService::class.java, mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY))
+        val service = controller.create().startCommand(0, 1).get()
+        assertTrue("armou", service.watchdog.state == MediaButtonWatchdog.State.ARMED)
+        controller.destroy()
+        assertTrue("onDestroy desarmou", service.watchdog.state == MediaButtonWatchdog.State.IDLE)
+        val before = RecordingFgsShadow.events.size
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idleFor(8, TimeUnit.SECONDS); looper.idle()
+        assertTrue("startForeground depois do destroy: ${RecordingFgsShadow.events.drop(before)}",
+            RecordingFgsShadow.events.drop(before).none { it.startsWith("start:") })
+    }
+
+    /** d) 2 teclas seguidas na mesma instancia: continua 1 vigia armado (idempotente). */
+    @Test fun `2 teclas seguidas - o vigia continua armado uma vez so`() {
+        val controller = Robolectric.buildService(PlaybackService::class.java, mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY))
+        val service = controller.create().startCommand(0, 1).get()
+        assertTrue(service.watchdog.state == MediaButtonWatchdog.State.ARMED)
+        controller.withIntent(mediaButton(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)).startCommand(0, 2)
+        assertTrue(service.watchdog.state == MediaButtonWatchdog.State.ARMED)
         controller.destroy()
     }
 }
