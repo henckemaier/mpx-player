@@ -158,6 +158,9 @@ class QueueSaver(
             schedule()
         }
         if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
+            // N-1: pausar e logo dar force-stop perdia a gravação com debounce (o arquivo ficava
+            // com a fila anterior). Ao parar de tocar, grava JÁ.
+            if (!player.isPlaying) { pending?.cancel(); pending = scope.launch { saveNow() } }
             ticker?.cancel()
             if (player.isPlaying) ticker = scope.launch {
                 while (isActive) { delay(periodMs); saveNow(periodic = true) }
