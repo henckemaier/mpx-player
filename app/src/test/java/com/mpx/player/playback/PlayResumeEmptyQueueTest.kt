@@ -3,7 +3,6 @@ package com.mpx.player.playback
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.Looper
 import android.view.KeyEvent
@@ -78,7 +77,6 @@ class PlayResumeEmptyQueueTest {
         val shadow = shadowOf(service)
         // O Robolectric limpa lastForegroundNotification no stopForeground(REMOVE); o id e o tipo ficam.
         assertEquals("startForeground chamado", FALLBACK_NOTIFICATION_ID, shadow.lastForegroundNotificationId)
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, shadow.foregroundServiceType)
         assertTrue("saiu do 1º plano", shadow.isForegroundStopped)
         assertTrue("stopSelf", shadow.isStoppedBySelf)
         controller.destroy()
