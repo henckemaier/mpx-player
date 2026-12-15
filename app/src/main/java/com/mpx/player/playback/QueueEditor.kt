@@ -85,17 +85,38 @@ class QueueEditor(private val p: Player, private val random: Random = Random.Def
     fun removeAt(index: Int): Edit? {
         if (index !in 0 until p.mediaItemCount || index == p.currentMediaItemIndex) return null
         val item = p.getMediaItemAt(index)
-        // M3-6: âncora RELATIVA à atual (o motor pode podar o histórico antes do DESFAZER).
-        val offset = index - p.currentMediaItemIndex
+        // M3-6/M3-7: âncora pelos VIZINHOS da faixa removida (não pela atual, que anda): volta entre
+        // as mesmas duas entradas; se elas sumiram, ao lado da que restou; senão, no índice antigo.
+        val prev = if (index > 0) entryKey(p.getMediaItemAt(index - 1)) else null
+        val next = if (index + 1 < p.mediaItemCount) entryKey(p.getMediaItemAt(index + 1)) else null
         p.removeMediaItem(index)
         return Edit("> REMOVIDA: ${title(item)}") {
             val n = p.mediaItemCount
             if (n == 0) return@Edit false
-            // Antes da atual: a remoção puxou a atual 1 p/ trás, então soma 1 de volta.
-            val at = (p.currentMediaItemIndex + offset + if (offset < 0) 1 else 0).coerceIn(0, n)
-            p.addMediaItem(at, item)
+            p.addMediaItem(reinsertIndex(index, prev, next), item)
             true
         }
+    }
+
+    /** Identidade de uma entrada na fila (a mesma faixa pode aparecer em voltas diferentes). */
+    private fun entryKey(m: MediaItem) = Triple(m.mediaId, m.ord(), m.lap())
+
+    private fun keyAt(i: Int) = entryKey(p.getMediaItemAt(i))
+
+    /** Onde recolocar uma entrada que estava entre [prev] e [next] (no índice [old]). */
+    private fun reinsertIndex(old: Int, prev: Triple<String, Double, Int>?, next: Triple<String, Double, Int>?): Int {
+        val n = p.mediaItemCount
+        fun same(a: Triple<String, Double, Int>, b: Triple<String, Double, Int>) =
+            a.first == b.first && a.third == b.third && (a.second == b.second || (a.second.isNaN() && b.second.isNaN()))
+        // 1) nada mudou em volta: o índice antigo continua certo.
+        val prevOk = prev == null || (old - 1 in 0 until n && same(keyAt(old - 1), prev))
+        val nextOk = next == null || (old in 0 until n && same(keyAt(old), next))
+        if (old in 0..n && prevOk && nextOk) return old
+        // 2) a fila mudou: logo depois do vizinho de antes, ou logo antes do de depois.
+        if (prev != null) (0 until n).firstOrNull { same(keyAt(it), prev) }?.let { return it + 1 }
+        if (next != null) (0 until n).firstOrNull { same(keyAt(it), next) }?.let { return it }
+        // 3) sem referência: índice antigo, dentro da fila.
+        return old.coerceIn(0, n)
     }
 
     /** M3-3: arrastar, com aviso e DESFAZER. Índices da lista exibida = índices do player. */
