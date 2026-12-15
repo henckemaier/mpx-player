@@ -17,6 +17,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -132,6 +139,13 @@ private fun EqBands(eq: EqSettings, selected: Int, actions: EqActions) {
                         Modifier
                             .fillMaxWidth()
                             .height((13 * 14).dp)
+                            // M4-2/A11Y-1: TalkBack lê e ajusta a banda (como os sliders de volume).
+                            .semantics {
+                                contentDescription = "Banda ${EqPresets.freqLabels[band]} Hz"
+                                stateDescription = "${dbLabel(EqPresets.levelToDb(lv))} dB"
+                                progressBarRangeInfo = ProgressBarRangeInfo(lv.toFloat(), 0f..12f, 11)
+                                setProgress { v -> actions.setBand(band, v.roundToInt().coerceIn(0, 12)); true }
+                            }
                             .pointerInput(band) {
                                 fun levelAt(y: Float) = (12 - (y / (size.height / 13f)).toInt()).coerceIn(0, 12)
                                 awaitEachGesture {
@@ -178,9 +192,9 @@ private fun EqPreamp(eq: EqSettings, actions: EqActions) {
             Txt((if (db > 0) "+" else "") + String.format(java.util.Locale.US, "%.1f", db) + "dB", size = 11.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton("-", Modifier.width(44.dp).height(44.dp), border = c.accent, size = 26.sp, display = true) { actions.preamp(-1) }
+            TextButton("-", Modifier.width(48.dp).height(48.dp), border = c.accent, size = 26.sp, display = true, contentDescription = "Diminuir pré-amp") { actions.preamp(-1) }
             SegmentBar(24, eq.preamp, Modifier.weight(1f), height = 18.dp, onColor = if (eq.enabled) c.accent else c.line)
-            TextButton("+", Modifier.width(44.dp).height(44.dp), border = c.accent, size = 26.sp, display = true) { actions.preamp(1) }
+            TextButton("+", Modifier.width(48.dp).height(48.dp), border = c.accent, size = 26.sp, display = true, contentDescription = "Aumentar pré-amp") { actions.preamp(1) }
         }
     }
 }
@@ -196,7 +210,7 @@ private fun EqEffects(eq: EqSettings, actions: EqActions) {
 
 @Composable
 private fun EqButtons(actions: EqActions) {
-    Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth().height(48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton("RESET", Modifier.weight(1f).fillMaxHeight(), onClick = actions.reset)
         TextButton("SAVE PRESET.EQ", Modifier.weight(1f).fillMaxHeight(), filled = true, onClick = actions.save)
     }

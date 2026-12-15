@@ -212,7 +212,10 @@ class PlayerController(
         val items = queue.mapIndexed { i, t -> t.toMediaItem().withKeys(i.toDouble(), 0) }
         withController { c ->
             _state.update { it.copy(error = null) }
-            if (shuffle != null) c.shuffleModeEnabled = shuffle
+            if (shuffle != null && shuffle != c.shuffleModeEnabled) {
+                c.shuffleModeEnabled = shuffle
+                _notices.tryEmit(shuffleLine(shuffle)) // opção A: a troca aparece no CMD.LOG
+            }
             // A11: o rótulo vive no player (playlistMetadata) p/ ser salvo junto com a fila.
             c.playlistMetadata = labelMetadata(label)
             c.setMediaItems(items, start, 0L)
@@ -269,13 +272,17 @@ class PlayerController(
         if (i !in 0 until c.mediaItemCount) return@withController
         clearErrorByUser(); c.seekTo(i, 0L); c.prepare(); c.play()
     }
-    fun toggleShuffle() = withController { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+    fun toggleShuffle() = withController {
+        it.shuffleModeEnabled = !it.shuffleModeEnabled
+        _notices.tryEmit(shuffleLine(it.shuffleModeEnabled))
+    }
     fun cycleRepeat() = withController {
         it.repeatMode = when (it.repeatMode) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
+        _notices.tryEmit(repeatLine(it.repeatMode))
     }
 
     /**

@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.constrainHeight
@@ -291,9 +292,18 @@ fun TextButton(
     size: TextUnit = 12.sp,
     display: Boolean = false,
     border: Color? = null,
+    /** M4-2: rótulo p/ leitor de tela quando o texto é só um símbolo ("-", "+"). */
+    contentDescription: String? = null,
     onClick: () -> Unit,
-) = MpxButton(modifier, filled, border, onClick = onClick) { fg ->
-    Txt(text, Modifier.padding(horizontal = 10.dp), size = size, display = display, color = fg, align = TextAlign.Center)
+) = MpxButton(
+    if (contentDescription != null) modifier.semantics { this.contentDescription = contentDescription } else modifier,
+    filled, border, onClick = onClick,
+) { fg ->
+    Txt(
+        text,
+        Modifier.padding(horizontal = 10.dp).let { if (contentDescription != null) it.clearAndSetSemantics {} else it },
+        size = size, display = display, color = fg, align = TextAlign.Center,
+    )
 }
 
 @Composable

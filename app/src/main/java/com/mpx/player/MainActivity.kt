@@ -273,7 +273,9 @@ private fun MainContent(
                 onOpenPlayer = { onTab(Tab.PLAY) },
             )
         }
-        Tab.QUEUE -> QueueScreen(
+        Tab.QUEUE -> {
+            val hasSavedQueue by playerVm.hasSavedQueue.collectAsStateWithLifecycle()
+            QueueScreen(
             player,
             QueueActions(
                 pick = playerVm::playIndex,
@@ -281,9 +283,10 @@ private fun MainContent(
                 clear = playerVm::clearQueue,
                 play = { playerVm.play(); onTab(Tab.PLAY) },
                 openLibrary = { onTab(Tab.LIB) },
-                resume = playerVm::resumeLastQueue,
+                resume = if (hasSavedQueue) playerVm::resumeLastQueue else null,
             ),
         )
+        }
         Tab.EQ -> {
             val vm = mpxViewModel { EqViewModel(it) }
             val eq by vm.eq.collectAsStateWithLifecycle()

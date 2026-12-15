@@ -47,7 +47,7 @@ data class QueueActions(
     val play: () -> Unit,
     val openLibrary: () -> Unit,
     /** A11 (proto 5): retoma a última fila salva. */
-    val resume: () -> Unit = {},
+    val resume: (() -> Unit)? = null,
 )
 
 @Composable
@@ -119,7 +119,7 @@ private fun QueueHeaderCompact(ui: PlayerUi) {
 
 /** Fila vazia: aponta o caminho para a biblioteca em vez de um beco sem saída. */
 @Composable
-private fun QueueEmpty(onOpenLibrary: () -> Unit, onResume: () -> Unit) {
+private fun QueueEmpty(onOpenLibrary: () -> Unit, onResume: (() -> Unit)?) {
     val c = Mpx.colors
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         InvertedBar("> DIR /QUEUE", "0 FILES", glow = false)
@@ -127,7 +127,8 @@ private fun QueueEmpty(onOpenLibrary: () -> Unit, onResume: () -> Unit) {
             Txt("> FILA VAZIA.", size = 13.sp, lineHeight = 19.sp)
             Txt("ESCOLHA ÁLBUM, ARTISTA OU FAIXA EM LIB.", size = 11.sp, color = c.dim, maxLines = 2, lineHeight = 17.sp)
             TextButton("[ > IR PARA BIBLIOTECA ]", Modifier.fillMaxWidth().height(48.dp), onClick = onOpenLibrary)
-            TextButton("[ > RETOMAR ÚLTIMA FILA ]", Modifier.fillMaxWidth().height(48.dp), onClick = onResume)
+            // M4-3: só quando existe fila salva válida.
+            if (onResume != null) TextButton("[ > RETOMAR ÚLTIMA FILA ]", Modifier.fillMaxWidth().height(48.dp), onClick = onResume)
         }
     }
 }

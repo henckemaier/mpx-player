@@ -96,6 +96,11 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
         buildPlayerUi(p) { lib.track(it) }
     }.state(this, PlayerUi())
 
+    /** M4-3: existe fila salva válida (p/ mostrar RETOMAR ÚLTIMA FILA só quando faz sentido). */
+    val hasSavedQueue: StateFlow<Boolean> = player.state.map { it.queue.isEmpty() }.distinctUntilChanged()
+        .map { empty -> empty && runCatching { app.queueStore.load() != null }.getOrDefault(false) }
+        .state(this, false)
+
     private val currentTrack = ui.map { it.current }.distinctUntilChanged { a, b -> a?.id == b?.id }
 
     val lyrics: StateFlow<List<LyricLine>> = combine(
