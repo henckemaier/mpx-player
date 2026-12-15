@@ -35,4 +35,7 @@ object MpxIcons {
     val Bookmark = stroked("bookmark", "M6 3h12v18l-6-4-6 4z")
     val BookmarkOn = filled("bookmarkOn", "M6 3h12v18l-6-4-6 4z")
     val Plus = stroked("plus", "M12 5v14M5 12h14")
+    val Close = stroked("close", "M6 6l12 12M18 6L6 18")
+    /** Alça de arrastar (2x3 pontos). */
+    val Grip = filled("grip", "M8 5h3v3H8zM13 5h3v3h-3zM8 10.5h3v3H8zM13 10.5h3v3h-3zM8 16h3v3H8zM13 16h3v3h-3z")
 }
