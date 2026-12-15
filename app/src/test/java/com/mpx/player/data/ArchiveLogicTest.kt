@@ -34,4 +34,24 @@ class ArchiveLogicTest {
         assertTrue("nao toca em outros arquivos", java.io.File(tmp.root, "playlists.json").exists())
         assertTrue("idempotente", ArchiveLogic.clearFiles(tmp.root))
     }
+
+    @Test fun clear_resultados_OK_BUSY_FAILED() {
+        java.io.File(tmp.root, "ytdlp_archive.txt").writeText("youtube a")
+        // ocupado: nao apaga
+        assertEquals(ArchiveLogic.ClearResult.BUSY, ArchiveLogic.clear(tmp.root, busy = true))
+        assertTrue(java.io.File(tmp.root, "ytdlp_archive.txt").exists())
+        assertEquals("> BAIXANDO: TENTE DEPOIS", ArchiveLogic.ClearResult.BUSY.message)
+        // livre: apaga
+        assertEquals(ArchiveLogic.ClearResult.OK, ArchiveLogic.clear(tmp.root, busy = false))
+        assertFalse(java.io.File(tmp.root, "ytdlp_archive.txt").exists())
+        assertEquals("> HISTÓRICO LIMPO", ArchiveLogic.ClearResult.OK.message)
+    }
+
+    @Test fun clear_falhaAoApagar() {
+        // um DIRETORIO nao vazio com o nome do arquivo: File.delete() falha
+        val dir = java.io.File(tmp.root, "ytdlp_archive.txt").apply { mkdirs() }
+        java.io.File(dir, "x").writeText("x")
+        assertEquals(ArchiveLogic.ClearResult.FAILED, ArchiveLogic.clear(tmp.root, busy = false))
+        assertEquals("> FALHA AO LIMPAR", ArchiveLogic.ClearResult.FAILED.message)
+    }
 }

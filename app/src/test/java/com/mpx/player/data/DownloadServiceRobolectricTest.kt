@@ -70,4 +70,27 @@ class DownloadServiceRobolectricTest {
         assertTrue("IDLE nao pode manter o servico", shadowOf(service).isStoppedBySelf)
         controller.destroy()
     }
+
+    @Test fun novoStartComInstanciaViva_chamaStartForegroundDeNovo() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        setDownloadState(ctx, DownloadState(status = DownloadStatus.DOWNLOADING, overall = "BAIXANDO 1/12", progress = 0.1f))
+        val controller = Robolectric.buildService(DownloadService::class.java, Intent(ctx, DownloadService::class.java))
+        val service = controller.create().startCommand(0, 1).get()
+        val shadow = shadowOf(service)
+        fun fgTitle() = shadow.lastForegroundNotification.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
+        assertEquals("MPX · BAIXANDO 1/12", fgTitle())
+        // o coletor so atualiza via notify(); so um NOVO startForeground muda a notificacao de 1o plano
+        setDownloadState(ctx, DownloadState(status = DownloadStatus.DOWNLOADING, overall = "BAIXANDO 5/12", progress = 0.5f))
+        assertEquals("ainda o antigo", "MPX · BAIXANDO 1/12", fgTitle())
+        controller.startCommand(0, 2) // novo start() sem CANCEL, mesma instancia
+        assertEquals("MPX · BAIXANDO 5/12", fgTitle())
+        assertFalse(shadow.isStoppedBySelf)
+        // CANCEL com a instancia viva e rodando NAO re-chama startForeground
+        setDownloadState(ctx, DownloadState(status = DownloadStatus.DOWNLOADING, overall = "BAIXANDO 9/12", progress = 0.9f))
+        val cancel = Intent(ctx, DownloadService::class.java).setAction(DownloadService.ACTION_CANCEL)
+        controller.withIntent(cancel).startCommand(0, 3)
+        assertEquals("MPX · BAIXANDO 5/12", fgTitle())
+        controller.destroy()
+        setDownloadState(ctx, DownloadState())
+    }
 }

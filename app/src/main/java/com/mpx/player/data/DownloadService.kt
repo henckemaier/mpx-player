@@ -28,8 +28,10 @@ import kotlinx.coroutines.launch
  * progresso enquanto o [Downloader] (que roda no escopo do app) baixa. A UI continua lendo o mesmo
  * `Downloader.state`.
  *
- * ANDROID 14+: `dataSync` tem orçamento de ~6 h por dia por app. Ao estourar, o sistema chama
- * [onTimeout] (API 35+; na 34 o app é parado): cancelamos o download e encerramos o serviço.
+ * ANDROID 14+: `dataSync` tem orçamento de ~6 h por dia por app. Ao estourar:
+ *  - API 35+: o sistema chama [onTimeout] e nós cancelamos o download e encerramos o serviço;
+ *  - API 34 (Android 14): [onTimeout] NÃO existe/NÃO é chamado — o sistema simplesmente para o app
+ *    (o download morre sem aviso; o histórico só é gravado após publicar, então re-baixar é seguro).
  * Se o usuário negar POST_NOTIFICATIONS (API 33+) o download ainda roda, só sem notificação visível.
  */
 class DownloadService : Service() {
@@ -51,8 +53,9 @@ class DownloadService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (!started) {
-            started = true
+        // Todo intent de start() (sem CANCEL) DEVE chamar startForeground, mesmo com a instância
+        // antiga ainda viva após um stopSelf (senão: ForegroundServiceDidNotStartInTimeException).
+        if (!cancel || !started) {
             ensureChannel()
             val ok = runCatching { startForegroundCompat(build(downloader.state.value)) }.isSuccess
             if (!ok) { // ex.: ForegroundServiceStartNotAllowedException iniciando do 2º plano
@@ -60,6 +63,9 @@ class DownloadService : Service() {
                 return START_NOT_STICKY
             }
             acquireWakeLock()
+        }
+        if (!started) { // coletor ÚNICO por instância
+            started = true
             scope.launch {
                 downloader.state.collect { s ->
                     if (s.running) {
@@ -104,6 +110,7 @@ class DownloadService : Service() {
     private fun acquireWakeLock() {
         runCatching {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (wakeLock?.isHeld == true) return
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mpx:download").apply {
                 setReferenceCounted(false)
                 acquire(WAKE_LOCK_MAX_MS) // teto de segurança

@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mpx.player.BuildConfig
+import com.mpx.player.data.ArchiveLogic
 import com.mpx.player.data.DownloadState
 import com.mpx.player.data.DownloadStatus
 import com.mpx.player.data.UpdateState
@@ -381,16 +383,20 @@ private fun DownloadBody(
     onCancel: () -> Unit,
     onUpdate: () -> Unit,
     onClear: () -> Unit,
-    onClearHistory: () -> Unit,
+    onClearHistory: () -> ArchiveLogic.ClearResult,
 ) {
     val c = Mpx.colors
     var confirmClear by remember { mutableStateOf(false) }
+    var clearMsg by remember { mutableStateOf<String?>(null) }
+    // A confirmação expira sozinha (3,5 s) e a mensagem de resultado some depois de 3 s.
+    LaunchedEffect(confirmClear) { if (confirmClear) { kotlinx.coroutines.delay(3500); confirmClear = false } }
+    LaunchedEffect(clearMsg) { if (clearMsg != null) { kotlinx.coroutines.delay(3000); clearMsg = null } }
     var url by rememberSaveable { mutableStateOf("") }
     val running = dl.running
 
     // API 33+: pede POST_NOTIFICATIONS antes de baixar. Se negar, o download roda igual (só sem notificação).
     val ctx = LocalContext.current
-    var pendingUrl by remember { mutableStateOf<String?>(null) }
+    var pendingUrl by rememberSaveable { mutableStateOf<String?>(null) }
     val askNotif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         pendingUrl?.let(onStart)
         pendingUrl = null
@@ -465,11 +471,10 @@ private fun DownloadBody(
     DashedDivider()
     ActionRow("> ATUALIZAR YT-DLP", "CORRIGE A EXTRAÇÃO QUANDO O YOUTUBE MUDA", onUpdate)
     ActionRow(
-        if (confirmClear) "> TOQUE DE NOVO P/ CONFIRMAR" else "> LIMPAR HISTÓRICO DE DOWNLOADS",
+        clearMsg ?: if (confirmClear) "> TOQUE DE NOVO P/ CONFIRMAR" else "> LIMPAR HISTÓRICO DE DOWNLOADS",
         if (confirmClear) "ESQUECE OS IDS BAIXADOS · NÃO APAGA MÚSICAS" else "PERMITE BAIXAR DE NOVO O QUE JÁ FOI BAIXADO",
     ) {
-        if (running) return@ActionRow
-        if (confirmClear) { onClearHistory(); confirmClear = false } else confirmClear = true
+        if (confirmClear) { clearMsg = onClearHistory().message; confirmClear = false } else confirmClear = true
     }
     Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Txt("LETRA VIA LRCLIB · CAPA FILTRADA NO ESTILO DO APP", size = 10.sp, color = c.dim, maxLines = 2)

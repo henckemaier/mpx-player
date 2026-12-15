@@ -25,5 +25,18 @@ object ArchiveLogic {
         return files.none { it.exists() }
     }
 
+    enum class ClearResult(val message: String) {
+        OK("> HISTÓRICO LIMPO"),
+        BUSY("> BAIXANDO: TENTE DEPOIS"),
+        FAILED("> FALHA AO LIMPAR"),
+    }
+
+    /** Limpa o histórico se não houver download ([busy]); informa o resultado para a UI. */
+    fun clear(filesDir: java.io.File, busy: Boolean): ClearResult = when {
+        busy -> ClearResult.BUSY
+        clearFiles(filesDir) -> ClearResult.OK
+        else -> ClearResult.FAILED
+    }
+
     fun entries(text: String): Int = text.lineSequence().count { it.isNotBlank() }
 }

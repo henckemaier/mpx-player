@@ -285,9 +285,10 @@ class Downloader(
 
     /**
      * "LIMPAR HISTÓRICO DE DOWNLOADS": esquece os IDs já baixados (permite baixar de novo o que foi
-     * apagado). Não apaga músicas. Recusa (false) durante um download.
+     * apagado). Não apaga músicas. Recusa (BUSY) durante um download.
      */
-    fun clearHistory(): Boolean = !_state.value.running && !starting.get() && ArchiveLogic.clearFiles(context.filesDir)
+    fun clearHistory(): ArchiveLogic.ClearResult =
+        ArchiveLogic.clear(context.filesDir, busy = _state.value.running || starting.get())
 
     fun reset() {
         if (_state.value.running) return
