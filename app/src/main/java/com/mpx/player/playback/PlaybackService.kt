@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -91,11 +92,11 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                // REPEAT conta como AUTO p/ o fade-in: antes caía no else e o volume saltava p/ 1 (A10).
-                val auto = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
-                if (crossfade && auto) {
-                    fadeInUntil = System.currentTimeMillis() + FADE_IN_MS
+                // A10/S1: fade-in só em transição automática COM fade-out antes (não no REPEAT ONE).
+                if (shouldFadeIn(crossfade, reason, player.repeatMode)) {
+                    // S1: relógio monotônico; com o de parede, um ajuste de hora p/ trás deixava o
+                    // volume perto de 0 por minutos (parecia que tinha parado).
+                    fadeInUntil = SystemClock.elapsedRealtime() + FADE_IN_MS
                 } else {
                     fadeInUntil = 0L
                     player.volume = 1f
@@ -192,7 +193,7 @@ class PlaybackService : MediaSessionService() {
             }
             if (!player.isPlaying) continue
             val target = crossfadeTarget(
-                nowMs = System.currentTimeMillis(),
+                nowMs = SystemClock.elapsedRealtime(),
                 fadeInUntilMs = fadeInUntil,
                 fadeInMs = FADE_IN_MS,
                 durationMs = player.duration,

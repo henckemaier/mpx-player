@@ -1,6 +1,7 @@
 package com.mpx.player.playback
 
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 
 /**
  * Erro que justifica pular p/ a próxima faixa (A2): I/O (arquivo apagado, sem permissão, SD
@@ -57,6 +58,20 @@ class PendingCommand<T> {
         val c = cmd ?: return
         cmd = null
         c(target)
+    }
+}
+
+/**
+ * S1: a transição merece fade-in? Só com crossfade ligado e em transição automática. NÃO no
+ * REPEAT ONE: ali não houve fade-out (crossfadeTarget), então o fade-in derrubava o volume a ~0 no
+ * início de cada repetição e ele subia em 1,5 s ("parou e voltou"). PURO.
+ */
+fun shouldFadeIn(crossfade: Boolean, reason: Int, repeatMode: Int): Boolean {
+    if (!crossfade) return false
+    return when (reason) {
+        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> true
+        Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> repeatMode != Player.REPEAT_MODE_ONE
+        else -> false
     }
 }
 
