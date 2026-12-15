@@ -23,7 +23,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
+import org.robolectric.annotation.Config
+import android.app.Application
 import org.junit.runner.RunWith
 import java.io.File
 
@@ -34,7 +37,15 @@ import java.io.File
  * `queue_state.json` corrompido (lixo, truncado, v=99) presente: nada do resto pode mudar.
  */
 @RunWith(AndroidJUnit4::class)
+// Sem o MpxApp: o onCreate dele dispara uma coroutine de IO (purgeLegacyDesktop/dropUngrantedLrcTree)
+// que abre e EDITA o config_sys pelo singleton em paralelo com este teste -> corrida intermitente
+// ("multiple DataStores active", e o dropUngrantedLrcTree poderia apagar o lrc_tree montado). O teste
+// só precisa de um Context; os repositórios são criados aqui.
+@Config(application = Application::class)
 class Migration172FullTest {
+
+    /** Ao fim: tira o registro/singleton deste teste (não vaza p/ a próxima classe do mesmo sandbox). */
+    @After fun releaseDataStore() = resetSettingsDataStoreSingleton()
 
     /**
      * `Context.dataStore` (preferencesDataStore) é um singleton por processo; no Robolectric o
@@ -46,6 +57,22 @@ class Migration172FullTest {
             .getDeclaredField("dataStore\$delegate").apply { isAccessible = true }.get(null)
         val inst = delegate.javaClass.getDeclaredField("INSTANCE").apply { isAccessible = true }
         inst.set(delegate, null)
+        forgetActiveSettingsFile()
+    }
+
+    /**
+     * O DataStore (OkioStorage) guarda num conjunto ESTÁTICO os arquivos com instância ativa e falha
+     * ("There are multiple DataStores active for the same file", OkioStorage.kt:65) se outra for
+     * criada p/ o mesmo arquivo. Outros testes Robolectric do mesmo sandbox (ex.: os que sobem o
+     * PlaybackService/AppContainer) abrem o config_sys pelo singleton e nunca o fecham; com o
+     * singleton zerado acima, a instância antiga não é mais usada, então tiramos o registro dela.
+     * Só teste (o app real tem uma instância por processo).
+     */
+    private fun forgetActiveSettingsFile() {
+        val companion = Class.forName("androidx.datastore.core.okio.OkioStorage").getDeclaredField("Companion").get(null)
+        @Suppress("UNCHECKED_CAST")
+        val active = companion.javaClass.getMethod("getActiveFiles\$datastore_core_okio").invoke(companion) as MutableSet<String>
+        synchronized(active) { active.removeAll { it.endsWith("config_sys.preferences_pb") } }
     }
 
     private val tree = "content://com.android.externalstorage.documents/tree/primary%3ALetras"
