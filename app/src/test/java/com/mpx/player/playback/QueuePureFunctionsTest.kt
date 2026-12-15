@@ -48,28 +48,30 @@ class QueuePureFunctionsTest {
     // ---------------------------------------------------------------- shouldAnnounceEndOfQueue (L5)
 
     @Test fun `NEXT na ultima com repeat OFF avisa FIM DA FILA`() =
-        assertTrue(shouldAnnounceEndOfQueue(10, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
+        assertTrue(shouldAnnounceEndOfQueue(10, hasNext = false))
 
-    @Test fun `com proxima nao avisa`() {
-        for (r in listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL))
-            assertFalse(shouldAnnounceEndOfQueue(10, hasNext = true, repeatMode = r))
+    @Test fun `com proxima nao avisa (qualquer tamanho de fila)`() {
+        for (n in listOf(1, 2, 10, 1000)) assertFalse(shouldAnnounceEndOfQueue(n, hasNext = true))
+    }
+
+    @Test fun `REPEAT ONE e OFF na ultima avisam igual (B4) - o repeat nao entra mais na regra`() {
+        assertTrue(shouldAnnounceEndOfQueue(5, hasNext = false))
+        assertFalse(shouldAnnounceEndOfQueue(5, hasNext = true))
     }
 
     @Test fun `fila vazia nao avisa`() {
-        assertFalse(shouldAnnounceEndOfQueue(0, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
-        assertFalse(shouldAnnounceEndOfQueue(-1, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
+        assertFalse(shouldAnnounceEndOfQueue(0, hasNext = false))
+        assertFalse(shouldAnnounceEndOfQueue(-1, hasNext = false))
     }
 
     @Test fun `fila de uma faixa sem proxima avisa`() =
-        assertTrue(shouldAnnounceEndOfQueue(1, hasNext = false, repeatMode = Player.REPEAT_MODE_OFF))
+        assertTrue(shouldAnnounceEndOfQueue(1, hasNext = false))
 
-    @Test fun `constante 1 usada pela funcao e mesmo REPEAT_MODE_ONE do Media3`() {
-        assertEquals(1, Player.REPEAT_MODE_ONE)
-        assertFalse(shouldAnnounceEndOfQueue(10, hasNext = false, repeatMode = Player.REPEAT_MODE_ONE))
-    }
+    @Test fun `B4 - REPEAT ONE na ultima tambem avisa (NEXT nao fica mudo)`() =
+        assertTrue(shouldAnnounceEndOfQueue(10, hasNext = false))
 
     @Test fun `repeat ALL sem proxima (so em fila vazia do Media3) nao quebra`() =
-        assertTrue(shouldAnnounceEndOfQueue(3, hasNext = false, repeatMode = Player.REPEAT_MODE_ALL))
+        assertTrue(shouldAnnounceEndOfQueue(3, hasNext = false))
 
     // ---------------------------------------------------------------- firstWindowToRestart (A9)
 
@@ -83,15 +85,6 @@ class QueuePureFunctionsTest {
 
     @Test fun `sem shuffle usa a primeira da timeline`() =
         assertEquals(0, firstWindowToRestart(false, firstShuffled = 7, firstLinear = 0, shuffle = false))
-
-    @Test fun `integra com ShuffleOrder - A9 reinicia na primeira da ordem`() {
-        val order = shuffledWithFirst(10, 4)
-        val so = androidx.media3.exoplayer.source.ShuffleOrder.DefaultShuffleOrder(order, 1L)
-        assertEquals(4, firstWindowToRestart(false, so.firstIndex, 0, shuffle = true))
-        assertEquals(0, firstWindowToRestart(false, so.firstIndex, 0, shuffle = false))
-    }
-
-    // ---------------------------------------------------------------- PendingCommand (A13)
 
     @Test fun `comando guardado roda uma vez ao conectar`() {
         val p = PendingCommand<StringBuilder>()
@@ -149,5 +142,15 @@ class QueuePureFunctionsTest {
         var got: String? = null
         p.set { got = it }; p.flush("controller")
         assertEquals("controller", got); assertNull(null)
+    }
+
+    // ---------------------------------------------------------------- M4-5: linhas de modo (ação do usuário)
+
+    @Test fun `M4-5 linhas do CMD LOG para shuffle e repeat`() {
+        assertEquals("> SHUFFLE ON", shuffleLine(true))
+        assertEquals("> SHUFFLE OFF", shuffleLine(false))
+        assertEquals("> REPEAT ALL", repeatLine(Player.REPEAT_MODE_ALL))
+        assertEquals("> REPEAT ONE", repeatLine(Player.REPEAT_MODE_ONE))
+        assertEquals("> REPEAT OFF", repeatLine(Player.REPEAT_MODE_OFF))
     }
 }

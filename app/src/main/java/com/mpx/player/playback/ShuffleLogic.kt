@@ -1,54 +1,7 @@
 package com.mpx.player.playback
 
 import androidx.media3.common.PlaybackException
-import kotlin.random.Random
-
-/**
- * Ordem embaralhada de [n] itens com [first] na frente e o resto sorteado (Fisher-Yates via
- * shuffled). É o formato que o DefaultShuffleOrder(int[], seed) do Media3 espera: posição -> índice.
- * n <= 0 -> vazio; [first] fora da faixa é ajustado. PURO p/ teste JVM.
- *
- * Por que: o Media3 sorteia a ordem só no setMediaItems e NUNCA de novo; a faixa atual cai em
- * posição aleatória e, com repeat OFF, as que ficaram "antes" dela nunca tocam (A5), e desligar/
- * religar ou cada volta do REPEAT ALL repetem a mesma ordem (A6).
- */
-fun shuffledWithFirst(n: Int, first: Int, random: Random = Random.Default, last: Int = -1): IntArray {
-    if (n <= 0) return IntArray(0)
-    val f = first.coerceIn(0, n - 1)
-    val rest = (0 until n).filter { it != f }.shuffled(random).toMutableList()
-    // B3: [last] (a que acabou de tocar na volta do REPEAT ALL) vai p/ o fim, não logo em seguida.
-    if (last != f && rest.remove(last)) rest.add(last)
-    return IntArray(n) { if (it == 0) f else rest[it - 1] }
-}
-
-/**
- * N1: entrou na ÚLTIMA faixa da ordem embaralhada (com shuffle + REPEAT ALL). É aí que a próxima
- * volta é sorteada: a atual (última da volta velha) vira a 1ª da nova, então a 1ª e a última
- * mudam a cada volta e cada faixa toca uma vez por volta. n < 3: nada a sortear. PURO.
- */
-fun isEnteringLastOfOrder(n: Int, currentIndex: Int, lastInOrder: Int): Boolean =
-    n >= 3 && currentIndex >= 0 && currentIndex == lastInOrder
-
-/**
- * N1: ordem da próxima volta. [current] primeiro (já está tocando) e o resto sorteado; com n >= 4
- * a faixa que tocou logo antes ([previous]) não pode ser a seguinte (evita "Y, Z, Y"). Com n == 3
- * a restrição forçaria sempre a mesma ordem, então fica livre. PURO.
- */
-fun lapOrder(n: Int, current: Int, previous: Int, random: Random = Random.Default): IntArray {
-    val order = shuffledWithFirst(n, current, random)
-    if (n >= 4 && order[1] == previous && previous != order[0]) {
-        val j = 2 + random.nextInt(n - 2)
-        order[1] = order[j].also { order[j] = order[1] }
-    }
-    return order
-}
-
-/**
- * Volta completa do REPEAT ALL com shuffle: a transição automática saiu da ÚLTIMA da ordem
- * embaralhada e entrou na PRIMEIRA. Só aí sorteamos uma ordem nova (A6). PURO.
- */
-fun isShuffleLap(previousIndex: Int, currentIndex: Int, lastInOrder: Int, firstInOrder: Int): Boolean =
-    previousIndex >= 0 && previousIndex == lastInOrder && currentIndex == firstInOrder && previousIndex != currentIndex
+import androidx.media3.common.Player
 
 /**
  * Erro que justifica pular p/ a próxima faixa (A2): I/O (arquivo apagado, sem permissão, SD
@@ -67,11 +20,16 @@ fun nextSkipAllowed(consecutive: Int, errorCode: Int, hasNext: Boolean): Boolean
     hasNext && consecutive < MAX_CONSECUTIVE_SKIPS && shouldSkipOnError(errorCode)
 
 /**
- * L5: NEXT deve avisar "> FIM DA FILA"? Fila não vazia, sem próxima e fora do REPEAT ONE
- * ([repeatMode] = Player.REPEAT_MODE_*, 1 = ONE). PURO.
+ * L5/B4: NEXT deve avisar "> FIM DA FILA"? Fila não vazia e sem próxima. Vale também no REPEAT ONE
+ * (o NEXT na última não fazia nada e não avisava, B4); o REPEAT ALL sempre tem próxima. PURO.
  */
-fun shouldAnnounceEndOfQueue(count: Int, hasNext: Boolean, repeatMode: Int): Boolean =
-    count > 0 && !hasNext && repeatMode != 1
+fun shouldAnnounceEndOfQueue(count: Int, hasNext: Boolean): Boolean = count > 0 && !hasNext
+
+/** N3: comando que o PlaybackService transmite ao pular uma faixa com erro (arg [SKIP_MSG]). */
+const val CMD_SKIPPED = "mpx.skipped"
+const val SKIP_MSG = "msg"
+/** N3: extras da sessão com o contador de pulos seguidos do service (fonte única). */
+const val EXTRA_SKIPS = "mpx.skips"
 
 /**
  * A9: índice onde o PLAY recomeça com a fila terminada: a 1ª da ordem embaralhada com shuffle
@@ -104,6 +62,20 @@ class PendingCommand<T> {
 }
 
 /**
+ * S1: a transição merece fade-in? Só com crossfade ligado e em transição automática. NÃO no
+ * REPEAT ONE: ali não houve fade-out (crossfadeTarget), então o fade-in derrubava o volume a ~0 no
+ * início de cada repetição e ele subia em 1,5 s ("parou e voltou"). PURO.
+ */
+fun shouldFadeIn(crossfade: Boolean, reason: Int, repeatMode: Int): Boolean {
+    if (!crossfade) return false
+    return when (reason) {
+        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> true
+        Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> repeatMode != Player.REPEAT_MODE_ONE
+        else -> false
+    }
+}
+
+/**
  * Volume alvo do crossfade (A10/E25). PURO.
  * - fade-in em curso tem prioridade;
  * - fade-out só nos últimos [fadeOutMs] quando há PRÓXIMA faixa e NÃO é REPEAT ONE (no ONE o
@@ -127,4 +99,14 @@ fun crossfadeTarget(
             (remaining.toFloat() / fadeOutMs).coerceIn(0.05f, 1f)
         else -> 1f
     }
+}
+
+/** M4-5: linha do CMD.LOG para a troca de shuffle feita pelo usuário. PURO. */
+fun shuffleLine(on: Boolean): String = if (on) "> SHUFFLE ON" else "> SHUFFLE OFF"
+
+/** M4-5: linha do CMD.LOG para a troca de repeat feita pelo usuário ([mode] = Player.REPEAT_MODE_*). PURO. */
+fun repeatLine(mode: Int): String = when (mode) {
+    Player.REPEAT_MODE_ALL -> "> REPEAT ALL"
+    Player.REPEAT_MODE_ONE -> "> REPEAT ONE"
+    else -> "> REPEAT OFF"
 }

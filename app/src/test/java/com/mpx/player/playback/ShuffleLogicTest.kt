@@ -1,115 +1,13 @@
 package com.mpx.player.playback
 
 import androidx.media3.common.PlaybackException
-import androidx.media3.exoplayer.source.ShuffleOrder
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
-/** A5/A6 (shuffledWithFirst, isShuffleLap), A2 (shouldSkipOnError, limite), A10/E25 (crossfadeTarget). JVM puro. */
+/** A2 (shouldSkipOnError, limite), A10/E25 (crossfadeTarget). JVM puro. */
 class ShuffleLogicTest {
-
-    // ------------------------------------------------------------ shuffledWithFirst (A5/A6)
-
-    @Test fun `n zero ou negativo devolve vazio`() {
-        assertEquals(0, shuffledWithFirst(0, 0).size)
-        assertEquals(0, shuffledWithFirst(-3, 0).size)
-    }
-
-    @Test fun `n um devolve so o zero`() {
-        assertArrayEquals(intArrayOf(0), shuffledWithFirst(1, 0))
-        assertArrayEquals(intArrayOf(0), shuffledWithFirst(1, 7))   // first fora da faixa
-    }
-
-    @Test fun `n dois a atual primeiro e a outra depois`() {
-        assertArrayEquals(intArrayOf(1, 0), shuffledWithFirst(2, 1))
-        assertArrayEquals(intArrayOf(0, 1), shuffledWithFirst(2, 0))
-    }
-
-    @Test fun `a atual fica sempre na primeira posicao e e permutacao completa (varios n e first)`() {
-        for (n in listOf(2, 3, 10, 50, 700, 1500)) {
-            for (first in listOf(0, n / 2, n - 1)) {
-                val o = shuffledWithFirst(n, first)
-                assertEquals(n, o.size)
-                assertEquals("n=$n first=$first", first, o[0])
-                assertEquals("permutacao n=$n", (0 until n).toList(), o.sorted())
-            }
-        }
-    }
-
-    @Test fun `first fora da faixa e ajustado e nunca estoura`() {
-        assertEquals(0, shuffledWithFirst(10, -5)[0])
-        assertEquals(9, shuffledWithFirst(10, 99)[0])
-        assertEquals((0 until 10).toList(), shuffledWithFirst(10, 99).sorted())
-    }
-
-    @Test fun `cada chamada sorteia ordem nova (n 700 e n 12)`() {
-        assertFalse(shuffledWithFirst(700, 350).contentEquals(shuffledWithFirst(700, 350)))
-        val distintas = (1..40).map { shuffledWithFirst(12, 5).toList() }.toSet().size
-        assertTrue("distintas=$distintas/40", distintas > 35)
-    }
-
-    @Test fun `mesma semente da mesma ordem (determinismo p teste)`() {
-        assertArrayEquals(shuffledWithFirst(50, 7, Random(42)), shuffledWithFirst(50, 7, Random(42)))
-        assertFalse(shuffledWithFirst(50, 7, Random(1)).contentEquals(shuffledWithFirst(50, 7, Random(2))))
-    }
-
-    @Test fun `sem vies - as 24 permutacoes do resto de n 5 sao uniformes (qui-quadrado)`() {
-        val trials = 120_000; val counts = HashMap<List<Int>, Int>()
-        repeat(trials) { counts.merge(shuffledWithFirst(5, 2).toList(), 1, Int::plus) }
-        assertEquals(24, counts.size)
-        val e = trials / 24.0
-        val chi = counts.values.sumOf { (it - e) * (it - e) / e }
-        assertTrue("chi2(23 gl)=$chi (critico 0,001 = 49,7)", chi < 49.7)
-    }
-
-    @Test fun `sem vies de posicao com n 700`() {
-        val n = 700; val trials = 70_000; val pos = IntArray(n)
-        repeat(trials) { pos[shuffledWithFirst(n, 0).indexOf(350)]++ }
-        assertEquals(0, pos[0])                       // posicao 0 e sempre a atual
-        val e = trials / (n - 1.0)
-        val chi = (1 until n).sumOf { (pos[it] - e) * (pos[it] - e) / e }
-        assertTrue("chi2(698 gl)=$chi (critico 0,001 ~ 788)", chi < 788)
-    }
-
-    @Test fun `integra com DefaultShuffleOrder do Media3 - atual primeiro e todas alcancaveis`() {
-        // A5: com repeat OFF, partindo da atual TODAS as faixas tocam (antes: media 10,8 de 20).
-        repeat(50) {
-            val n = 20; val cur = 10
-            val so = ShuffleOrder.DefaultShuffleOrder(shuffledWithFirst(n, cur), Random.nextLong())
-            assertEquals(cur, so.firstIndex)
-            var i = so.firstIndex; var count = 0; val seen = HashSet<Int>()
-            while (i != -1) { seen += i; count++; i = so.getNextIndex(i) }
-            assertEquals(n, count); assertEquals(n, seen.size)
-            assertEquals(-1, so.getPreviousIndex(cur))
-        }
-    }
-
-    // ------------------------------------------------------------ isShuffleLap (A6)
-
-    @Test fun `volta completa so quando sai da ultima da ordem e entra na primeira`() {
-        assertTrue(isShuffleLap(previousIndex = 4, currentIndex = 9, lastInOrder = 4, firstInOrder = 9))
-    }
-
-    @Test fun `nao e volta no meio da ordem`() {
-        assertFalse(isShuffleLap(2, 5, lastInOrder = 4, firstInOrder = 9))
-        assertFalse(isShuffleLap(4, 5, lastInOrder = 4, firstInOrder = 9))   // saiu da ultima mas nao entrou na primeira
-        assertFalse(isShuffleLap(3, 9, lastInOrder = 4, firstInOrder = 9))   // entrou na primeira mas nao saiu da ultima
-    }
-
-    @Test fun `sem faixa anterior (indice negativo) nunca e volta`() {
-        assertFalse(isShuffleLap(-1, 0, lastInOrder = -1, firstInOrder = 0))
-    }
-
-    @Test fun `fila de 1 faixa com REPEAT ALL (previous igual current) nao embaralha`() {
-        assertFalse(isShuffleLap(0, 0, lastInOrder = 0, firstInOrder = 0))
-    }
-
-    // ------------------------------------------------------------ shouldSkipOnError (A2)
 
     @Test fun `erros de arquivo e decodificacao pulam`() {
         assertTrue(shouldSkipOnError(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND))        // 2005
@@ -187,7 +85,4 @@ class ShuffleLogicTest {
             }
     }
 
-    @Test fun `ordens diferentes entre chamadas (nao constante)`() {
-        assertNotEquals(shuffledWithFirst(30, 3).toList(), shuffledWithFirst(30, 3).toList())
-    }
 }

@@ -66,13 +66,18 @@ import com.mpx.player.ui.mpxViewModel
 import com.mpx.player.ui.screens.BootScreen
 import com.mpx.player.ui.screens.EqActions
 import com.mpx.player.ui.screens.EqScreen
+import com.mpx.player.ui.components.UndoUi
+import com.mpx.player.ui.components.rememberUndoUi
 import com.mpx.player.ui.screens.LibraryScreen
+import com.mpx.player.ui.screens.MiniPlayerActions
+import com.mpx.player.ui.screens.rememberCmdLog
 import com.mpx.player.ui.screens.NowPlayingActions
 import com.mpx.player.ui.screens.NowPlayingScreen
 import com.mpx.player.ui.screens.QueueActions
 import com.mpx.player.ui.screens.QueueScreen
 import com.mpx.player.ui.screens.SettingsScreen
 import com.mpx.player.ui.theme.LocalLandscape
+import com.mpx.player.ui.theme.LocalUiScale
 import com.mpx.player.ui.theme.Mpx
 import com.mpx.player.ui.theme.MpxTheme
 import kotlinx.coroutines.delay
@@ -158,6 +163,7 @@ private fun MpxRoot(container: AppContainer, settings: UserSettings) {
                   else minOf(1f, maxWidth.value / 362f, maxHeight.value / 760f).coerceAtLeast(0.8f)
           CompositionLocalProvider(
               LocalLandscape provides landscape,
+              LocalUiScale provides k,
               LocalDensity provides Density(base.density * k, base.fontScale),
           ) {
           Column(
@@ -198,19 +204,24 @@ private fun MpxRoot(container: AppContainer, settings: UserSettings) {
 private fun MainShell(tab: Tab, onTab: (Tab) -> Unit, libraryFiles: Int, onReboot: () -> Unit) {
     val playerVm = mpxViewModel { PlayerViewModel(it) }
     val player by playerVm.ui.collectAsStateWithLifecycle()
+    // O CMD.LOG vive no shell (não na tela PLAY): trocas de modo feitas em outras abas (ex.: ALEATÓRIO
+    // na LIB) também viram linha, mesmo com a tela PLAY ainda não composta.
+    val cmdLog = rememberCmdLog(player, playerVm.notices)
+    // Aviso "> REMOVIDA: X [DESFAZER]" (4 s): vale para QUEUE e LIB; ao expirar, o player descarta o desfazer.
+    val undo = rememberUndoUi(playerVm.undo, onExpire = playerVm::dismissUndo, onUndo = playerVm::undoLast)
 
     if (Mpx.landscape) {
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MpxNavRail(tab, onTab)
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MpxHeader { HeaderRight(tab, libraryFiles) }
-                MainContent(tab, onTab, player, playerVm, onReboot)
+                MainContent(tab, onTab, player, playerVm, cmdLog, undo, onReboot)
             }
         }
     } else {
         MpxHeader { HeaderRight(tab, libraryFiles) }
         MpxNav(tab, onTab)
-        MainContent(tab, onTab, player, playerVm, onReboot)
+        MainContent(tab, onTab, player, playerVm, cmdLog, undo, onReboot)
     }
 }
 
@@ -231,6 +242,8 @@ private fun MainContent(
     onTab: (Tab) -> Unit,
     player: PlayerUi,
     playerVm: PlayerViewModel,
+    cmdLog: List<String>,
+    undo: UndoUi,
     onReboot: () -> Unit,
 ) {
     when (tab) {
@@ -240,8 +253,9 @@ private fun MainContent(
             val volume by playerVm.volume.collectAsStateWithLifecycle()
             val favorite by playerVm.favorite.collectAsStateWithLifecycle()
             val playlists by playerVm.playlists.collectAsStateWithLifecycle()
+            val live by playerVm.live.collectAsStateWithLifecycle()
             NowPlayingScreen(
-                player, tech, lyrics, volume, favorite, playlists, playerVm.notices,
+                live, tech, lyrics, volume, favorite, playlists, cmdLog,
                 NowPlayingActions(
                     toggle = playerVm::toggle,
                     next = { playerVm.next() },
@@ -261,18 +275,35 @@ private fun MainContent(
         Tab.LIB -> {
             val vm = mpxViewModel { LibraryViewModel(it) }
             val ui by vm.ui.collectAsStateWithLifecycle()
-            LibraryScreen(ui, player, vm, onOpenPlayer = { onTab(Tab.PLAY) })
+            LibraryScreen(
+                ui, player, vm,
+                MiniPlayerActions(previous = playerVm::previous, toggle = playerVm::toggle, next = playerVm::next),
+                undo,
+                onOpenPlayer = { onTab(Tab.PLAY) },
+            )
         }
-        Tab.QUEUE -> QueueScreen(
+        Tab.QUEUE -> {
+            val libVm = mpxViewModel { LibraryViewModel(it) }
+            val libUi by libVm.ui.collectAsStateWithLifecycle()
+            val position = playerVm.position.collectAsStateWithLifecycle()
+            val hasSavedQueue by playerVm.hasSavedQueue.collectAsStateWithLifecycle()
+            QueueScreen(
             player,
             QueueActions(
                 pick = playerVm::playIndex,
-                shuffle = playerVm::shuffleQueue,
+                shuffle = playerVm::reshuffle,
                 clear = playerVm::clearQueue,
                 play = { playerVm.play(); onTab(Tab.PLAY) },
                 openLibrary = { onTab(Tab.LIB) },
+                resume = if (hasSavedQueue) playerVm::resumeLastQueue else null,
+                remove = playerVm::removeAt,
+                move = playerVm::move,
+                moveToNext = playerVm::moveToNext,
+                addToPlaylist = libVm::addToPlaylist,
             ),
-        )
+            undo, libUi.playlists, position,
+            )
+        }
         Tab.EQ -> {
             val vm = mpxViewModel { EqViewModel(it) }
             val eq by vm.eq.collectAsStateWithLifecycle()

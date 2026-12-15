@@ -21,8 +21,8 @@ android {
         applicationId = "com.mpx.player"
         minSdk = 29
         targetSdk = 35
-        versionCode = 8
-        versionName = "1.7.2"
+        versionCode = 9
+        versionName = "1.8.0"
 
         // yt-dlp/Python/FFmpeg nativos só p/ arm64 (APK menor; cobre aparelhos do minSdk 29+).
         ndk {
@@ -85,6 +85,7 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -111,4 +112,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("org.json:json:20231013")
+    // Robolectric + media3 test-utils (player real na JVM; ver TESTING.md)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.media3.test.utils)
+    testImplementation(libs.androidx.media3.test.utils.robolectric)
 }

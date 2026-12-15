@@ -3,19 +3,23 @@ package com.mpx.player
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import androidx.annotation.VisibleForTesting
 import com.mpx.player.data.CoverArtLoader
 import com.mpx.player.data.CrashLog
 import com.mpx.player.data.Downloader
 import com.mpx.player.data.LibraryRepository
 import com.mpx.player.data.LyricsRepository
+import com.mpx.player.data.MediaStoreLookup
 import com.mpx.player.data.OverrideRepository
 import com.mpx.player.data.PlaylistImporter
 import com.mpx.player.data.PlaylistRepository
+import com.mpx.player.data.QueueStore
 import com.mpx.player.data.SettingsRepository
 import com.mpx.player.data.UpdateRepository
 import com.mpx.player.playback.PlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
@@ -30,6 +34,9 @@ class AppContainer(val context: Context, val crashLog: CrashLog) {
     val playlists = PlaylistRepository(context)
     val covers = CoverArtLoader(context)
     val player = PlayerController(context, crashLog)
+    /** 1.8 M2 (A11): fila salva entre sessões (fora do backup). */
+    val queueStore = QueueStore(File(context.filesDir, "queue_state.json")) { e -> crashLog.record("QUEUE", e) }
+    val mediaLookup = MediaStoreLookup(context)
     val downloader = Downloader(context, library, lyrics, settings, crashLog)
     val updater = UpdateRepository(context)
 }
@@ -38,8 +45,23 @@ class MpxApp : Application() {
     lateinit var container: AppContainer
         private set
 
+    companion object {
+        /**
+         * Contexto do processo para o MpxMediaButtonReceiver (checagem síncrona da fila salva no
+         * onReceive). Setado no onCreate; null antes disso (o receiver trata null sem crash).
+         */
+        @Volatile var appContext: Application? = null
+            internal set
+    }
+
+    /** Job da coroutine de migração do onCreate, exposto SÓ para os testes esperarem por ela. */
+    @VisibleForTesting
+    internal var bootJob: Job? = null
+        private set
+
     override fun onCreate() {
         super.onCreate()
+        appContext = this
         val crashLog = CrashLog(
             dir = File(filesDir, "logs"),
             header = "MPX v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
@@ -48,7 +70,7 @@ class MpxApp : Application() {
         container = AppContainer(this, crashLog)
         // Migração 1.7.0 -> 1.7.1 (desktop-sync removido): apaga token/pareamento e o índice do sync.
         // Fora da main thread; falha só vai p/ o log local (sem valores) e o app segue normalmente.
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        bootJob = CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {
                 val r = container.settings.purgeLegacyDesktop { e -> crashLog.record("MIGRACAO", e) }
                 // Só contagens/caminhos fixos (nunca valores): confirmação p/ QA via logcat.
