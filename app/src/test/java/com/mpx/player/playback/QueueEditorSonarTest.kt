@@ -91,7 +91,7 @@ class QueueEditorSonarTest {
 
     // ------------------------------------------------------------ DESFAZER exato
 
-    @Test fun `DESFAZER de REMOVER restaura ids, chaves ord/lap, atual e posicao (shuffle ON, REPEAT ALL, volta anexada)`() {
+    @Test fun `DESFAZER de REMOVER restaura ids, chaves ord e lap, atual e posicao (shuffle ON, REPEAT ALL, volta anexada)`() {
         load(6)
         player.repeatMode = Player.REPEAT_MODE_ALL; settle()
         player.shuffleModeEnabled = true; settle()
