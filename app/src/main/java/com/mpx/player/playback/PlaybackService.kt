@@ -335,7 +335,7 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == Intent.ACTION_MEDIA_BUTTON) {
             startedByMediaButton = true
-            watchdog.arm()
+            // TESTE 'SEM O VIGIA' (nao mergear): watchdog.arm() desligado para provar o furo no CI
         }
         return super.onStartCommand(intent, flags, startId)
     }
