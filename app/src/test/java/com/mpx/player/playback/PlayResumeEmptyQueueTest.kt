@@ -107,4 +107,29 @@ class PlayResumeEmptyQueueTest {
             DataStoreSingletonRule.release()
         }
     }
+
+    /**
+     * Matriz de teclas com o app "fechado" (só o receiver): no API 26+ o próprio Media3 1.5.1 só
+     * tenta subir o serviço para PLAY/PLAY_PAUSE/HEADSETHOOK (as outras são ignoradas antes do
+     * gancho); o nosso gancho ainda barra quando não há fila salva.
+     */
+    @Test fun `teclas - so PLAY, PLAY_PAUSE e HEADSETHOOK com fila salva sobem o servico`() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val r = MpxMediaButtonReceiver()
+        fun started(code: Int): Boolean {
+            while (shadowOf(app).nextStartedService != null) Unit // esvazia
+            r.onReceive(ctx, mediaButton(code))
+            return shadowOf(app).nextStartedService != null
+        }
+        val play = listOf(KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK)
+        val others = listOf(
+            KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+        )
+        queueFile.delete()
+        for (k in play + others) assertFalse("sem fila, tecla $k nao sobe", started(k))
+        queueFile.writeText("{\"v\":1,\"items\":[]}")
+        for (k in play) assertTrue("com fila, tecla $k sobe", started(k))
+        for (k in others) assertFalse("com fila, tecla $k nao sobe (Media3 ignora no API 26+)", started(k))
+    }
 }

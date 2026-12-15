@@ -56,9 +56,13 @@ class DownloadService : Service() {
         // Todo intent de start() (sem CANCEL) DEVE chamar startForeground, mesmo com a instância
         // antiga ainda viva após um stopSelf (senão: ForegroundServiceDidNotStartInTimeException).
         if (!cancel || !started) {
-            ensureChannel()
-            val ok = runCatching { startForegroundCompat(build(downloader.state.value)) }.isSuccess
+            // Canal e notificação DENTRO do runCatching: uma falha aqui não pode impedir o
+            // startForeground (Sonar).
+            val ok = runCatching { ensureChannel(); startForegroundCompat(build(downloader.state.value)) }.isSuccess
             if (!ok) { // ex.: ForegroundServiceStartNotAllowedException iniciando do 2º plano
+                // Tenta ainda cumprir o contrato com uma notificação mínima antes de parar.
+                runCatching { startForegroundCompat(minimalNotification()) }
+                runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -97,6 +101,16 @@ class DownloadService : Service() {
         runCatching { wakeLock?.takeIf { it.isHeld }?.release() }
         scope.cancel()
         super.onDestroy()
+    }
+
+    /** Notificação mínima (sem estado do download), para o caminho de falha. */
+    private fun minimalNotification(): Notification {
+        runCatching { ensureChannel() }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_download)
+            .setContentTitle("MPX")
+            .setSilent(true)
+            .build()
     }
 
     private fun startForegroundCompat(n: Notification) {

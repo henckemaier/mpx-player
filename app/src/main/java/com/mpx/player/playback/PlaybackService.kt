@@ -196,12 +196,16 @@ class PlaybackService : MediaSessionService() {
                     // de mídia): o future falha. Se o serviço subiu por tecla de mídia
                     // (startForegroundService), cumpre o contrato do Android antes (camada B): sem isso
                     // era ANR/crash "startForegroundService() did not then call startForeground()".
+                    // (ii) a marca de "subiu por tecla" vale só para ESTA retomada: um RETOMAR da UI
+                    // depois, na mesma instância, não dispara a camada B.
+                    val byKey = startedByMediaButton
+                    startedByMediaButton = false
                     val r = runCatching { loadRestorable() }
                         .onFailure { e -> noteResumption("ERRO ${e.javaClass.simpleName}: ${e.message}") }
                         .getOrNull()
                     if (r == null) {
-                        noteResumption("SEM FILA RESTAURAVEL (porTecla=$startedByMediaButton)")
-                        if (startedByMediaButton) foregroundThenStop()
+                        noteResumption("SEM FILA RESTAURAVEL (porTecla=$byKey)")
+                        if (byKey) foregroundThenStop()
                         throw UnsupportedOperationException("sem fila salva")
                     }
                     restoringModes = true
