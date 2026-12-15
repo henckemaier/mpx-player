@@ -12,6 +12,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -38,7 +39,8 @@ class DownloadServiceRobolectricTest {
 
     private fun joinBootAndRelease() {
         val app = ApplicationProvider.getApplicationContext<Context>() as com.mpx.player.MpxApp
-        app.bootJob?.let { job -> runBlocking { job.join() } }
+        // Falha rápido e com mensagem (withTimeout) em vez de cair no timeout do job do CI.
+        app.bootJob?.let { job -> runBlocking { withTimeout(30_000) { job.join() } } }
         DataStoreSingletonRule.release()
     }
 
