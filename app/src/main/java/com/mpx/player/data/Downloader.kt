@@ -9,7 +9,10 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +21,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 enum class DownloadStatus { IDLE, INIT, DOWNLOADING, PUBLISHING, DONE, ERROR, CANCELED }
 
@@ -54,6 +58,8 @@ class Downloader(
     private val _state = MutableStateFlow(DownloadState())
     val state: StateFlow<DownloadState> = _state.asStateFlow()
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val starting = AtomicBoolean(false)
     private val initMutex = Mutex()
     @Volatile private var initialized = false
     @Volatile private var canceled = false
@@ -81,11 +87,36 @@ class Downloader(
         }
     }
 
-    suspend fun download(url: String) = withContext(Dispatchers.IO) {
+    /**
+     * Inicia o download FORA do escopo da tela (E8): roda no escopo do app e sobe o
+     * [DownloadService] em primeiro plano (notificação + processo vivo com a tela apagada).
+     * O estado continua em [state]. Ignora se já há download em andamento.
+     */
+    fun start(url: String) {
         val link = url.trim()
-        if (link.isEmpty() || _state.value.running) return@withContext
+        if (link.isEmpty() || _state.value.running || !starting.compareAndSet(false, true)) return
         canceled = false
         _state.value = DownloadState(status = DownloadStatus.INIT, overall = "INICIALIZANDO ENGINE...")
+        DownloadService.start(context)
+        scope.launch {
+            try {
+                runDownload(link)
+            } finally {
+                starting.set(false)
+            }
+        }
+    }
+
+    /** Variante suspensa (testes/uso direto): roda no contexto de quem chama. */
+    suspend fun download(url: String) {
+        val link = url.trim()
+        if (link.isEmpty() || _state.value.running) return
+        canceled = false
+        _state.value = DownloadState(status = DownloadStatus.INIT, overall = "INICIALIZANDO ENGINE...")
+        runDownload(link)
+    }
+
+    private suspend fun runDownload(link: String) = withContext(Dispatchers.IO) {
         try {
             ensureInit()
 
@@ -251,6 +282,13 @@ class Downloader(
         val id = currentProcessId ?: return
         runCatching { YoutubeDL.getInstance().destroyProcessById(id) }
     }
+
+    /**
+     * "LIMPAR HISTÓRICO DE DOWNLOADS": esquece os IDs já baixados (permite baixar de novo o que foi
+     * apagado). Não apaga músicas. Recusa (BUSY) durante um download.
+     */
+    fun clearHistory(): ArchiveLogic.ClearResult =
+        ArchiveLogic.clear(context.filesDir, busy = _state.value.running || starting.get())
 
     fun reset() {
         if (_state.value.running) return
