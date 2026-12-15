@@ -17,7 +17,18 @@ data class CrashLogInfo(
     val count: Int = 0,
     /** Primeira linha do registro mais recente, ex.: "2026-11-27 10:00:00 [DOWNLOAD] OutOfMemoryError: ...". */
     val last: String? = null,
-)
+    /** Notas informativas (QUEUE-RESTORE, PLAY-RESUME, VIGIA...): NÃO somam em [count]. */
+    val notes: Int = 0,
+    /** Há QUALQUER conteúdo exportável (falhas, notas ou texto solto): habilita COMPARTILHAR/LIMPAR. */
+    val hasContent: Boolean = false,
+) {
+    /** Linha LOG ERROS em CFG: "VAZIO" só sem nada; notas separadas das falhas (sem inflar [count]). */
+    val summary: String get() = when {
+        !hasContent -> "VAZIO"
+        notes == 0 -> "$count FALHA(S)"
+        else -> "$count FALHA(S) · $notes NOTA(S)"
+    }
+}
 
 /**
  * Log de falhas **somente local** (nada é enviado para fora do aparelho): grava o stack trace de
@@ -132,6 +143,8 @@ class CrashLog(
         _info.value = CrashLogInfo(
             count = heads.size,
             last = heads.lastOrNull()?.removePrefix(ENTRY_MARK)?.trim(),
+            notes = text.lineSequence().count { it.startsWith(NOTE_MARK) },
+            hasContent = text.isNotBlank(),
         )
     }
 
@@ -181,7 +194,8 @@ class CrashLog(
             if (body.length > maxChars) body = body.take(maxChars) + "\n" + TRUNCATED_MARK
             // Só o título pode começar com ENTRY_MARK: uma mensagem multilinha (o stack trace a repete
             // inteira) com linha "===== ..." seria contada como registro extra. Indenta essas linhas.
-            body = body.lineSequence().joinToString("\n") { if (it.startsWith(ENTRY_MARK)) " $it" else it }
+            // Idem para NOTE_MARK: uma linha "----- ..." no stack trace não pode virar nota extra.
+            body = body.lineSequence().joinToString("\n") { if (it.startsWith(ENTRY_MARK) || it.startsWith(NOTE_MARK)) " $it" else it }
             return title + "\n" + body + "\n\n"
         }
     }
