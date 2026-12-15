@@ -42,18 +42,32 @@ class DownloadService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val downloader = (application as MpxApp).container.downloader
-        if (intent?.action == ACTION_CANCEL) downloader.cancel()
+        val cancel = intent?.action == ACTION_CANCEL
+        if (cancel) downloader.cancel()
+        // CANCELAR chega por PendingIntent.getService (startService comum, sem obrigação de
+        // startForeground). Sem download em andamento (notificação antiga, intent atrasado após
+        // stopSelf, processo reiniciado) não há o que mostrar: só encerra, sem subir em 1º plano.
+        if (!started && cancel && !downloader.state.value.running) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         if (!started) {
             started = true
             ensureChannel()
-            startForegroundCompat(build(downloader.state.value))
+            val ok = runCatching { startForegroundCompat(build(downloader.state.value)) }.isSuccess
+            if (!ok) { // ex.: ForegroundServiceStartNotAllowedException iniciando do 2º plano
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
             acquireWakeLock()
             scope.launch {
-                var seenRunning = downloader.state.value.running
                 downloader.state.collect { s ->
-                    if (s.running) seenRunning = true
-                    if (s.running || !seenRunning) {
+                    if (s.running) {
                         notify(build(s))
+                    } else if (s.status == DownloadStatus.IDLE) {
+                        // Nada rodando nem a rodar (estado ocioso): não deixa o serviço preso.
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
                     } else {
                         // Terminou (DONE/ERROR/CANCELED): notificação final removível e encerra.
                         stopForeground(STOP_FOREGROUND_DETACH)
