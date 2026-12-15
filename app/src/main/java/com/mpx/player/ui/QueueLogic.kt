@@ -56,6 +56,13 @@ fun buildQueueRows(index: Int, queueSize: Int, cycleSize: Int, playedExpanded: B
     return rows
 }
 
+/**
+ * Número exibido na linha. Mesma convenção da linha "PRÓXIMA" do NOW PLAYING: posição na volta (1-based);
+ * na PRÓXIMA VOLTA a "01" é a faixa que toca agora (última do ciclo), então a 1ª dela é "02". PURO.
+ */
+fun queueNumber(kind: QueueKind, index: Int, cycleSize: Int): Int =
+    if (kind == QueueKind.NEXT_LAP) index - cycleSize + 2 else index + 1
+
 /** Chave estável da linha: sobrevive a mover/remover OUTRAS linhas (id + nº da ocorrência do mesmo id). PURO. */
 fun queueKeys(ids: List<Long>): List<String> {
     val seen = HashMap<Long, Int>()

@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,6 +80,7 @@ import com.mpx.player.ui.dragRange
 import com.mpx.player.ui.dragTarget
 import com.mpx.player.ui.queueHeaderLine
 import com.mpx.player.ui.queueKeys
+import com.mpx.player.ui.queueNumber
 import com.mpx.player.ui.queueRowKey
 import com.mpx.player.ui.stepTarget
 import com.mpx.player.ui.theme.Mpx
@@ -109,7 +111,7 @@ data class QueueActions(
 private val RowH = 56.dp
 
 @Composable
-fun QueueScreen(ui: PlayerUi, actions: QueueActions, undo: UndoUi, playlists: List<PlaylistUi>) {
+fun QueueScreen(ui: PlayerUi, actions: QueueActions, undo: UndoUi, playlists: List<PlaylistUi>, position: State<Long>) {
     val listState = rememberLazyListState()
     var playedExpanded by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf<MenuTarget?>(null) }
@@ -136,7 +138,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions, undo: UndoUi, playlists: Li
                 QueueHeaderCompact(ui)
                 Spacer(Modifier.weight(1f))
                 UndoBar(undo)
-                QueueTotals(ui)
+                QueueTotals(ui, position)
                 QueueButtons(ui, actions)
             }
             list(Modifier.weight(0.6f).fillMaxHeight())
@@ -146,7 +148,7 @@ fun QueueScreen(ui: PlayerUi, actions: QueueActions, undo: UndoUi, playlists: Li
             QueueHeaderCompact(ui)
             list(Modifier.weight(1f))
             UndoBar(undo)
-            QueueTotals(ui)
+            QueueTotals(ui, position)
             QueueButtons(ui, actions)
         }
     }
@@ -309,12 +311,7 @@ private fun QueueList(
                         val down = stepTarget(i, 1, range)?.let { to -> { actions.move(i, to) } }
                         QueueTrackRow(
                             i = i, kind = row.kind, entry = entry,
-                            ordinal = when (row.kind) {
-                                QueueKind.PLAYED -> i + 1
-                                QueueKind.UP_NEXT -> i - u.index
-                                QueueKind.NEXT_LAP -> i - u.cycleSize + 1
-                                QueueKind.NOW -> 0
-                            },
+                            number = queueNumber(row.kind, i, u.cycleSize),
                             // No REPEAT ONE não há "próxima" (L1).
                             isNext = u.repeat != RepeatMode.ONE && i == u.nextIndex && i != u.index,
                             key = queueRowKey(row, keys), drag = drag,
@@ -344,7 +341,7 @@ private fun QueueList(
                 ) {
                     QueueTrackRow(
                         i = i, kind = if (i >= u.cycleSize) QueueKind.NEXT_LAP else QueueKind.UP_NEXT, entry = entry,
-                        ordinal = if (i >= u.cycleSize) i - u.cycleSize + 1 else i - u.index,
+                        number = queueNumber(if (i >= u.cycleSize) QueueKind.NEXT_LAP else QueueKind.UP_NEXT, i, u.cycleSize),
                         isNext = false, key = "", drag = drag,
                         pick = {}, menu = {}, remove = {}, moveUp = null, moveDown = null, inert = true,
                     )
@@ -384,7 +381,7 @@ private fun QueueTrackRow(
     i: Int,
     kind: QueueKind,
     entry: QueueEntry,
-    ordinal: Int,
+    number: Int,
     isNext: Boolean,
     key: String,
     drag: DragState,
@@ -405,6 +402,12 @@ private fun QueueTrackRow(
         else -> c.accent
     }
     val title = tr?.title?.uppercase() ?: "<ARQUIVO AUSENTE>"
+    val mark = when {
+        now -> "▶ "
+        isNext -> "▸ "
+        kind == QueueKind.PLAYED -> "✓ "
+        else -> ""
+    }
     val scope = rememberCoroutineScope()
     val swipe = remember(key) { Animatable(0f) }
     var widthPx by remember { mutableFloatStateOf(1f) }
@@ -458,17 +461,9 @@ private fun QueueTrackRow(
                 .padding(start = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Txt(
-                when {
-                    now -> "▶"
-                    isNext -> "▸"
-                    kind == QueueKind.PLAYED -> "✓"
-                    else -> "%02d".format(ordinal)
-                },
-                Modifier.width(34.dp), size = 12.sp, color = fg,
-            )
+            Txt("%02d".format(number), Modifier.width(34.dp), size = 12.sp, color = fg)
             Column(Modifier.weight(1f)) {
-                Txt(title, size = 12.sp, color = if (tr == null && !now) c.dim else fg, lineHeight = 17.sp)
+                Txt(mark + title, size = 12.sp, color = if (tr == null && !now) c.dim else fg, lineHeight = 17.sp)
                 if (tr != null) {
                     Txt("${tr.artist.uppercase()} · ${tr.album.uppercase()}", size = 10.sp, color = if (now) c.onAccent else c.dim, lineHeight = 15.sp)
                 }
@@ -542,11 +537,12 @@ private fun QueueMenu(
 // ---------------------------------------------------------------- rodapé
 
 @Composable
-private fun QueueTotals(ui: PlayerUi) {
+private fun QueueTotals(ui: PlayerUi, position: State<Long>) {
     val c = Mpx.colors
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Txt("TOTAL ${formatTime(ui.totalMs)}", size = 11.sp, color = c.dim)
-        Txt("RESTANTE ${formatTime(ui.remainingMs.coerceAtLeast(0))}", size = 11.sp, color = c.dim)
+        val total = remember(ui.queue, ui.cycleSize) { ui.totalMs }
+        Txt("TOTAL ${formatTime(total)}", size = 11.sp, color = c.dim)
+        Txt("RESTANTE ${formatTime(ui.remainingAt(position.value).coerceAtLeast(0))}", size = 11.sp, color = c.dim)
     }
 }
 

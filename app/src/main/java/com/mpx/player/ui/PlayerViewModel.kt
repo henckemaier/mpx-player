@@ -55,10 +55,20 @@ data class PlayerUi(
      */
     val cycleSize: Int = queue.size,
 ) {
-    val totalMs: Long get() = queue.take(cycleSize).sumOf { it.track?.durationMs ?: 0L }
-    val remainingMs: Long
-        get() = queue.take(cycleSize).drop(index.coerceAtLeast(0)).sumOf { it.track?.durationMs ?: 0L } -
-            positionMs.coerceAtMost(current?.durationMs ?: 0)
+    /** Soma das durações em [from, to) sem alocar listas (a QUEUE pede isso a cada 100 ms). */
+    private fun sumRange(from: Int, to: Int): Long {
+        var s = 0L
+        for (i in from until to.coerceAtMost(queue.size)) s += queue[i].track?.durationMs ?: 0L
+        return s
+    }
+
+    val totalMs: Long get() = sumRange(0, cycleSize)
+
+    /** Restante do ciclo com a posição [pos] (a posição vive fora do [PlayerUi] estável). */
+    fun remainingAt(pos: Long): Long =
+        sumRange(index.coerceAtLeast(0), cycleSize) - pos.coerceAtMost(current?.durationMs ?: 0)
+
+    val remainingMs: Long get() = remainingAt(positionMs)
 }
 
 /**
@@ -66,8 +76,11 @@ data class PlayerUi(
  * A fila NÃO é filtrada: ids ausentes da biblioteca viram [QueueEntry] com track null, então
  * [PlayerUi.index] continua apontando para o mesmo item (antes: mapNotNull desalinhava, A1).
  */
-fun buildPlayerUi(p: PlayerState, track: (Long) -> Track?): PlayerUi {
-    val queue = p.queue.map { QueueEntry(it, track(it)) }
+fun buildPlayerUi(p: PlayerState, track: (Long) -> Track?): PlayerUi =
+    buildPlayerUi(p, p.queue.map { QueueEntry(it, track(it)) })
+
+/** Igual à outra, reaproveitando [queue] já resolvida (mesma ordem/tamanho de [PlayerState.queue]). */
+fun buildPlayerUi(p: PlayerState, queue: List<QueueEntry>): PlayerUi {
     val current = queue.getOrNull(p.index)?.track
     return PlayerUi(
         current = current,
@@ -92,9 +105,33 @@ class PlayerViewModel(private val app: AppContainer) : ViewModel() {
 
     private val player = app.player
 
-    val ui: StateFlow<PlayerUi> = combine(player.state, app.library.state) { p: PlayerState, lib: LibraryState ->
-        buildPlayerUi(p) { lib.track(it) }
+    // Cache da fila resolvida: só refaz as ~700 QueueEntry quando a fila ou a biblioteca mudam.
+    private var cachedIds: List<Long>? = null
+    private var cachedLib: LibraryState? = null
+    private var cachedEntries: List<QueueEntry> = emptyList()
+
+    /**
+     * Estado ESTÁVEL do player: SEM a posição (positionMs = 0), então só emite quando algo relevante
+     * muda (faixa, fila, shuffle...). A posição (tick de 100 ms) vive em [position]/[live]; assim rolar
+     * e desenhar a QUEUE/LIB não recomputa a lista a cada tick.
+     */
+    val ui: StateFlow<PlayerUi> = combine(
+        player.state.map { it.copy(positionMs = 0L) }.distinctUntilChanged(),
+        app.library.state,
+    ) { p: PlayerState, lib: LibraryState ->
+        if (cachedLib !== lib || cachedIds != p.queue) {
+            cachedEntries = p.queue.map { QueueEntry(it, lib.track(it)) }
+            cachedIds = p.queue
+            cachedLib = lib
+        }
+        buildPlayerUi(p, cachedEntries)
     }.state(this, PlayerUi())
+
+    /** Posição de reprodução (ms), atualizada a cada ~100 ms. */
+    val position: StateFlow<Long> = player.state.map { it.positionMs }.distinctUntilChanged().state(this, 0L)
+
+    /** [ui] com a posição ao vivo: só para quem desenha o tempo (NOW PLAYING). */
+    val live: StateFlow<PlayerUi> = combine(ui, position) { u, pos -> u.copy(positionMs = pos) }.state(this, PlayerUi())
 
     private val currentTrack = ui.map { it.current }.distinctUntilChanged { a, b -> a?.id == b?.id }
 
