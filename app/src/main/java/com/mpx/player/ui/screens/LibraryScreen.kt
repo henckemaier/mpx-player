@@ -382,7 +382,7 @@ private fun PlaylistGrid(playlists: List<PlaylistUi>, onOpen: (String) -> Unit, 
             ) {
                 PlaylistCover(p.photo, p.name, Modifier.fillMaxWidth().height(112.dp))
                 Txt((if (p.locked) "♥ " else "") + p.name.uppercase(), size = 20.sp, display = true, lineHeight = 20.sp)
-                Txt("${p.count} TRK", size = 10.sp, color = c.dim)
+                Txt("${p.count} TRK" + if (p.readOnly) " · AUTO" else "", size = 10.sp, color = c.dim)
             }
         }
     }
@@ -406,17 +406,21 @@ private fun PlaylistDetail(
         header = {
             Row(Modifier.fillMaxWidth().frame().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // N-3: a arte não pode vazar sobre o texto ao lado.
-                PlaylistCover(pl.photo, pl.name, Modifier.size(92.dp).clipToBounds().frame(c.accent).tap(onClick = onEditPhoto))
+                // Só-leitura (recente): capa não editável.
+                val coverMod = Modifier.size(92.dp).clipToBounds().frame(c.accent).let { if (pl.readOnly) it else it.tap(onClick = onEditPhoto) }
+                PlaylistCover(pl.photo, pl.name, coverMod)
                 Column(Modifier.heightIn(min = 92.dp).weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
                     Txt((if (pl.locked) "♥ " else "") + pl.name.uppercase(), size = 26.sp, display = true, lineHeight = 26.sp, maxLines = 2)
-                    Txt("${pl.tracks.size} FAIXAS", size = 11.sp, color = c.dim)
+                    Txt("${pl.tracks.size} FAIXAS" + if (pl.readOnly) " · AUTO" else "", size = 11.sp, color = c.dim)
                 }
             }
         },
         buttons = if (pl.tracks.isNotEmpty()) ({ PlayModeButtons(onPlayInOrder, onPlayShuffled) }) else null,
     ) { listModifier ->
         if (pl.tracks.isEmpty()) {
-            Txt("> PLAYLIST VAZIA. USE O TOQUE LONGO EM FAIXAS PARA ADICIONAR.", listModifier, size = 11.sp, color = c.dim, maxLines = 3)
+            val emptyMsg = if (pl.readOnly) "> NENHUMA FAIXA ADICIONADA RECENTEMENTE."
+            else "> PLAYLIST VAZIA. USE O TOQUE LONGO EM FAIXAS PARA ADICIONAR."
+            Txt(emptyMsg, listModifier, size = 11.sp, color = c.dim, maxLines = 3)
         } else {
             LazyColumn(listModifier.frame()) {
                 itemsIndexed(pl.tracks, key = { _, t -> t.key }) { i, t ->
@@ -424,7 +428,9 @@ private fun PlaylistDetail(
                         t, t.id == playingId, favorite = false,
                         onPlay = { onPlayTrack(pl.tracks, i) },
                         onLong = { onLong(t) },
-                        trailing = { Txt("[—]", Modifier.tap { onRemove(t.key) }.minTouch().padding(start = 8.dp), size = 12.sp, color = c.dim) },
+                        // Só-leitura (recente): sem remover; mostra a duração padrão.
+                        trailing = if (pl.readOnly) null
+                        else ({ Txt("[—]", Modifier.tap { onRemove(t.key) }.minTouch().padding(start = 8.dp), size = 12.sp, color = c.dim) }),
                     )
                     DashedDivider()
                 }

@@ -126,6 +126,7 @@ class LibraryRepository(
             add(MediaStore.Audio.Media.MIME_TYPE)
             add(MediaStore.Audio.Media.TRACK)
             add(MediaStore.Audio.Media.YEAR)
+            add(MediaStore.Audio.Media.DATE_ADDED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) add(MediaStore.Audio.Media.BITRATE)
         }.toTypedArray()
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} > 0"
@@ -143,6 +144,7 @@ class LibraryRepository(
                 val iMime = c.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
                 val iTrack = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
                 val iYear = c.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+                val iDateAdded = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val iBitrate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) c.getColumnIndex(MediaStore.Audio.Media.BITRATE) else -1
                 while (c.moveToNext()) {
                     val id = c.getLong(iId)
@@ -161,6 +163,7 @@ class LibraryRepository(
                         bitrate = if (iBitrate >= 0 && !c.isNull(iBitrate)) c.getInt(iBitrate) else null,
                         trackNumber = c.getInt(iTrack) % 1000,
                         year = c.getInt(iYear).takeIf { it > 0 },
+                        dateAdded = c.getLong(iDateAdded),
                     )
                 }
             }

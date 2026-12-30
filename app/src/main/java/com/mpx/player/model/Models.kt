@@ -18,6 +18,8 @@ data class Track(
     val year: Int?,
     /** Caminho de uma capa personalizada (override do app); null = usa a arte embutida. */
     val coverOverride: String? = null,
+    /** Época (em segundos) em que a faixa entrou no MediaStore (DATE_ADDED). 0 = desconhecida. */
+    val dateAdded: Long = 0L,
 ) {
     /** Identidade estável do arquivo (sobrevive a mudanças do _ID do MediaStore). */
     val key: String get() = (relativePath + displayName).lowercase()
@@ -68,6 +70,10 @@ data class Playlist(
     companion object {
         const val FAVORITES_ID = "favoritos"
         const val FAVORITES_NAME = "FAVORITOS"
+
+        /** Playlist padrão COMPUTADA (não persistida): as faixas adicionadas mais recentemente. */
+        const val RECENT_ID = "recentes"
+        const val RECENT_NAME = "ADICIONADAS RECENTEMENTE"
     }
 }
 
