@@ -152,7 +152,8 @@ internal fun PlaylistChoices(playlists: List<PlaylistUi>, onAdd: (String) -> Uni
     val c = Mpx.colors
     Txt("ESCOLHA A PLAYLIST:", size = 11.sp, color = c.dim)
     Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-        playlists.forEach { p ->
+        // A playlist computada (recente) é só-leitura: não é alvo de adição manual.
+        playlists.filter { !it.readOnly }.forEach { p ->
             MenuItem((if (p.locked) "♥ " else "") + p.name.uppercase() + "  (${p.count})") { onAdd(p.id) }
         }
     }
