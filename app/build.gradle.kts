@@ -21,8 +21,8 @@ android {
         applicationId = "com.mpx.player"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.8.0"
+        versionCode = 10
+        versionName = "1.9.0"
 
         // yt-dlp/Python/FFmpeg nativos só p/ arm64 (APK menor; cobre aparelhos do minSdk 29+).
         ndk {
