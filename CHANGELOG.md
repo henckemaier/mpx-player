@@ -5,6 +5,11 @@ versionamento conforme [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-31
+
+### Adicionado
+- **Nova playlist padrão "ADICIONADAS RECENTEMENTE".** Além de Favoritos, agora há uma segunda playlist que se monta sozinha com as 50 músicas mais recentes da sua biblioteca (as últimas que entraram no aparelho ou foram baixadas), da mais nova para a mais antiga. Ela se atualiza automaticamente a cada nova música e aparece logo depois de Favoritos, marcada com **· AUTO**. Dá para tocar na ordem ou no aleatório; por ser automática, não dá para renomear, trocar a capa nem adicionar/remover faixas à mão.
+
 ## [1.8.0] - 2026-12-15
 
 ### Adicionado
