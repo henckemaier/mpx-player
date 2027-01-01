@@ -448,7 +448,7 @@ private fun NpConsoleRegionPortrait(
         if (standingVolume) {
             VerticalVolume(
                 volume, actions.setVolume, actions.mute,
-                Modifier.align(Alignment.TopEnd).padding(top = 50.dp, end = 4.dp, bottom = 4.dp).width(46.dp).fillMaxHeight(),
+                Modifier.align(Alignment.TopEnd).padding(top = 50.dp, bottom = 4.dp).width(46.dp).fillMaxHeight(),
             )
         }
     }
