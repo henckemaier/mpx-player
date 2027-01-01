@@ -5,6 +5,11 @@ versionamento conforme [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-31
+
+### Corrigido
+- **Volume alinhado no PLAY.** Ao levantar o painel do console (CMD.LOG / LYRICS.LRC), o medidor de volume "em pé" à direita ficava com uma folga que o deixava solto; agora ele encosta certo na borda do painel.
+
 ## [1.9.0] - 2026-12-31
 
 ### Adicionado
